@@ -1,0 +1,34 @@
+visual-board-skill
+Copyright (c) 2026 Armen B (https://github.com/armen-solves)
+Contact: armen.solves@gmail.com
+
+Licensed under the MIT License. See LICENSE for full terms.
+
+Third-Party Open-Source Credits and Inspirations
+------------------------------------------------
+
+1. Lucide Icons (bundled in assets/icons/lucide/)
+   Package: lucide-static v1.80.0 (99 selected SVG icons)
+   Licence: ISC License (with Feather-derived icons under MIT License)
+   Copyright: (c) 2026 Lucide Icons and Contributors; Feather icons (c) 2013-present Cole Bemis
+   Website: https://lucide.dev
+   Repository: https://github.com/lucide-icons/lucide
+   Full licence text: assets/icons/lucide/LICENSE
+
+2. Google Material Symbols (optional local custom icons, not bundled)
+   Licence: Apache License 2.0
+   Website: https://fonts.google.com/icons
+   Users may point setup_profile.py --icons-dir at a local folder of Material Symbols SVGs.
+
+3. Inter typeface (referenced by CSS font stack when installed locally, not bundled)
+   Designer: Rasmus Andersson
+   Licence: SIL Open Font License 1.1
+   Website: https://rsms.me/inter/
+   Falls back automatically to system sans-serif fonts when Inter is not installed.
+
+4. Design and UX inspirations (no third-party source code copied)
+   - tldraw (https://www.tldraw.com) - calm infinite canvas feel and clear floating controls.
+   - n8n (https://n8n.io) - crisp left-to-right node cards, ports, and curved edge wiring.
+   - JSON Canvas (https://jsoncanvas.org) - compact, human-readable JSON format for nodes and edges.
+   - Swiss International Typographic Style - clean grid spacing, high contrast, and restrained colour accents.
+   - Atomic Habits by James Clear (Four Laws of Behavior Change) - obvious defaults, low friction, and fast visual feedback.

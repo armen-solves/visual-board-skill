@@ -1,0 +1,85 @@
+{
+  "title": "Weekend Cabin Trip",
+  "subtitle": "4 quick choices",
+  "view": "flow",
+  "grilling": true,
+  "zones": [
+    { "id": "stay", "title": "1. Cabin and dates", "sub": "lock the booking" },
+    { "id": "plan", "title": "2. Food and fun", "sub": "keep it relaxed" }
+  ],
+  "nodes": [
+    {
+      "id": "01",
+      "zone": "stay",
+      "icon": "calendar",
+      "tag": "Dates",
+      "title": "Pick the weekend",
+      "sub": "Choose Friday to Sunday",
+      "context": "Both lake cabins are free next month. Early booking keeps the firewood bundle free.",
+      "question": "Book the first open weekend next month?",
+      "ynLabel": "Book early weekend",
+      "singleSelect": true,
+      "ticks": [
+        { "label": "May 8 to May 10", "rec": true, "why": "Warm days and lower cabin rate." },
+        { "label": "May 15 to May 17", "why": "Good backup if anyone works late on May 8." }
+      ],
+      "notePlaceholder": "Add any dates you cannot travel..."
+    },
+    {
+      "id": "02",
+      "zone": "stay",
+      "icon": "users",
+      "tag": "Group",
+      "title": "Cabin size",
+      "sub": "Match beds to guests",
+      "context": "The small cabin sleeps 4 with a big porch. The cedar cabin sleeps 8 and has a fire pit.",
+      "question": "Keep the trip to the smaller group?",
+      "ynLabel": "Small group (up to 4)",
+      "ticks": [
+        { "label": "Invite two close friends", "rec": true, "why": "Easy carpool in one car." },
+        { "label": "Open it to the whole crew", "why": "Needs the larger cedar cabin." },
+        { "label": "Dog-friendly cabin only", "why": "Filters out cabins with pet bans." }
+      ],
+      "notePlaceholder": "List guest names or pets..."
+    },
+    {
+      "id": "03",
+      "zone": "plan",
+      "icon": "flame",
+      "tag": "Food",
+      "title": "Saturday dinner",
+      "sub": "Simple meal, little washing up",
+      "context": "The cabin kitchen has one stove, a small fridge, and an outdoor grill.",
+      "question": "Grill outdoors on Saturday night?",
+      "ynLabel": "Use the grill",
+      "ticks": [
+        { "label": "Burgers and corn", "rec": true, "why": "Fast to prep and fits every diet easily." },
+        { "label": "One-pot chilli", "why": "Better if rain rolls in." },
+        { "label": "Pick up pizza in town", "why": "Zero cooking on arrival night." }
+      ],
+      "notePlaceholder": "Add allergies or favourite snacks..."
+    },
+    {
+      "id": "04",
+      "zone": "plan",
+      "icon": "compass",
+      "tag": "Activity",
+      "title": "Main Saturday plan",
+      "sub": "Pick the pace for the day",
+      "context": "The ridge trail starts 10 minutes away, and the lake dock is right below the porch.",
+      "question": "Plan a morning hike before lunch?",
+      "ynLabel": "Morning hike",
+      "ticks": [
+        { "label": "Easy lake loop (90 min)", "rec": true, "why": "Flat path with great views." },
+        { "label": "Coffee and books on the porch", "why": "Best if everyone wants slow rest." },
+        { "label": "Board games by the stove", "why": "Easy rainy-day plan." }
+      ],
+      "notePlaceholder": "Bring a game or route idea..."
+    }
+  ],
+  "edges": [
+    { "from": "01", "to": "02", "label": "first" },
+    { "from": "01", "to": "03", "label": "weather" },
+    { "from": "02", "to": "04", "label": "pace" }
+  ]
+}

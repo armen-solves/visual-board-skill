@@ -1,0 +1,219 @@
+{
+  "title": "Launch a Neighbourhood Coffee Cart",
+  "subtitle": "3-phase plan",
+  "pages": [
+    {
+      "id": "big-picture",
+      "label": "Phase 1: Big Picture",
+      "subtitle": "Explore the plan",
+      "view": "mindmap",
+      "grilling": false,
+      "nodes": [
+        {
+          "id": "01",
+          "root": true,
+          "icon": "sparkles",
+          "tag": "Core idea",
+          "title": "Neighbourhood coffee cart",
+          "sub": "Three great drinks, fast morning line",
+          "image": "assets/coffee-cup.png",
+          "imageFit": "contain",
+          "imageAlt": "Illustrated takeaway coffee cup with warm sleeve",
+          "context": "Start small on Saturday mornings at one busy park gate. Keep the setup light enough to pack in 20 minutes.",
+          "points": [
+            "Focus on speed, friendly service, and consistent taste.",
+            "Keep week-one costs low so you learn before buying extra gear.",
+            "Leave a note on any branch to adjust the plan."
+          ]
+        },
+        {
+          "id": "02",
+          "icon": "map",
+          "tag": "Place",
+          "title": "Pick one sunny corner",
+          "sub": "Park gate or market entrance",
+          "context": "Look for steady foot traffic between 7:30 am and 11:00 am, plus a flat spot to roll the cart.",
+          "points": [
+            "Ask the park office or shop owner for a trial Saturday.",
+            "Check shade, nearby bins, and a water tap."
+          ]
+        },
+        {
+          "id": "03",
+          "icon": "dollar-sign",
+          "tag": "Pricing",
+          "title": "Simple 3-drink menu",
+          "sub": "Easy prices, fast taps",
+          "context": "Fewer drinks mean shorter lines, less wasted milk, and cleaner prep.",
+          "points": [
+            "Espresso $3, flat white $4, cold brew $4.50.",
+            "Use tap-to-pay so coins never slow the queue."
+          ]
+        },
+        {
+          "id": "04",
+          "icon": "clock",
+          "tag": "Hours",
+          "title": "Consistent morning slot",
+          "sub": "Same hours every Saturday",
+          "context": "Regulars return when they know exactly where and when to find you.",
+          "points": [
+            "Arrive 45 minutes early to heat the machine and dial in.",
+            "Close cleanly at noon before foot traffic drops."
+          ]
+        },
+        {
+          "id": "05",
+          "icon": "palette",
+          "tag": "Look",
+          "title": "Warm, clear signage",
+          "sub": "Readable from across the street",
+          "context": "One bold chalkboard menu and a simple stamped cup build trust right away.",
+          "points": [
+            "Put your three drinks and prices in big print.",
+            "Add a small QR sticker for weekend updates."
+          ]
+        }
+      ],
+      "edges": [
+        { "from": "01", "to": "02", "label": "where" },
+        { "from": "01", "to": "03", "label": "menu" },
+        { "from": "01", "to": "04", "label": "when" },
+        { "from": "01", "to": "05", "label": "look" }
+      ]
+    },
+    {
+      "id": "your-picks",
+      "label": "Phase 2: Your Picks",
+      "subtitle": "3 quick choices",
+      "view": "flow",
+      "grilling": true,
+      "zones": [
+        { "id": "menu", "title": "Menu and cups", "sub": "what customers hold" },
+        { "id": "setup", "title": "Day-one setup", "sub": "keep it light" }
+      ],
+      "nodes": [
+        {
+          "id": "01",
+          "zone": "menu",
+          "icon": "tag",
+          "tag": "Menu",
+          "title": "Opening drink board",
+          "sub": "Lock your launch prices",
+          "image": "assets/cart-menu.png",
+          "imageFit": "contain",
+          "imageAlt": "Illustrated chalkboard coffee cart menu",
+          "context": "Three drinks keep morning prep quick while you test local demand.",
+          "question": "Launch with the 3-drink menu only?",
+          "ynLabel": "Keep 3 drinks",
+          "yesText": "Yes, keep it simple",
+          "noText": "Add a pastry",
+          "ticks": [
+            { "label": "Add oat milk at no extra fee", "rec": true, "why": "Wins regular walkers fast." },
+            { "label": "Offer decaf beans", "why": "Helpful for late-morning shoppers." },
+            { "label": "Bundle with local banana bread", "why": "Raises order size if supply stays fresh." }
+          ],
+          "notePlaceholder": "Add any drink or syrup you want..."
+        },
+        {
+          "id": "02",
+          "zone": "menu",
+          "icon": "package",
+          "tag": "Cups",
+          "title": "Cup style and stamp",
+          "sub": "Choose finish and size",
+          "context": "A single 8 oz cup fits espresso milk drinks well and cuts box clutter inside the cart.",
+          "question": "Use compostable kraft cups with one ink stamp?",
+          "ynLabel": "Stamped kraft cups",
+          "singleSelect": true,
+          "ticks": [
+            { "label": "Single black logo stamp", "rec": true, "why": "Cheap to reorder and looks crisp." },
+            { "label": "Plain white cups for week one", "why": "Fastest way to start with zero lead time." }
+          ],
+          "notePlaceholder": "Share cup supplier notes..."
+        },
+        {
+          "id": "03",
+          "zone": "setup",
+          "icon": "dollar-sign",
+          "tag": "Payments",
+          "title": "Checkout setup",
+          "sub": "Fast tap payments",
+          "context": "A pocket card reader connected to your phone avoids carrying a heavy till.",
+          "question": "Go card-only for the first month?",
+          "ynLabel": "Card only",
+          "ticks": [
+            { "label": "Tap-to-pay reader", "rec": true, "why": "Fastest queue and easy sales totals." },
+            { "label": "Small cash float", "why": "Good backup for older park regulars." }
+          ],
+          "notePlaceholder": "Add loyalty card ideas..."
+        }
+      ],
+      "edges": [
+        { "from": "01", "to": "02", "label": "sizes" },
+        { "from": "01", "to": "03", "label": "prices" }
+      ]
+    },
+    {
+      "id": "opening-day",
+      "label": "Final: Opening Day",
+      "subtitle": "Saturday run sheet",
+      "view": "flow",
+      "grilling": false,
+      "zones": [
+        { "id": "before", "title": "6:45 AM", "sub": "roll in" },
+        { "id": "open", "title": "7:30 AM", "sub": "serve" },
+        { "id": "after", "title": "12:00 PM", "sub": "wrap up" }
+      ],
+      "nodes": [
+        {
+          "id": "01",
+          "zone": "before",
+          "icon": "check-square",
+          "tag": "Setup",
+          "title": "Morning checks",
+          "sub": "Water, power, milk, and cups",
+          "context": "Run one quiet test shot before people line up so the first paying cup tastes great.",
+          "points": [
+            "Wipe the counter and set the menu board straight.",
+            "Check card reader battery at 100%.",
+            "Fill the ice bin for cold brew."
+          ]
+        },
+        {
+          "id": "02",
+          "zone": "open",
+          "icon": "rocket",
+          "tag": "Launch",
+          "title": "Flip the sign open",
+          "sub": "Greet the first morning rush",
+          "image": "assets/open-sign.png",
+          "imageFit": "contain",
+          "imageAlt": "Illustrated Day One open sign hanging on a cord",
+          "context": "Smile, call names clearly, and count which drink sells out first.",
+          "points": [
+            "Keep the counter clear except napkins and lids.",
+            "Note busy waves every 30 minutes."
+          ]
+        },
+        {
+          "id": "03",
+          "zone": "after",
+          "icon": "heart",
+          "tag": "Review",
+          "title": "Pack down and learn",
+          "sub": "One tweak for next Saturday",
+          "context": "Rinse lines, count leftover cups, and write down one thing to make next week smoother.",
+          "points": [
+            "Save the best photo for next week's post.",
+            "Thank the first ten regulars if they come back."
+          ]
+        }
+      ],
+      "edges": [
+        { "from": "01", "to": "02", "label": "ready" },
+        { "from": "02", "to": "03", "label": "close" }
+      ]
+    }
+  ]
+}

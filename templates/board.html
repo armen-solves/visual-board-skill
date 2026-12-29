@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title></title>
+<style>
+/*__BOARD_CSS__*/
+/*__THEME_CSS__*/
+</style>
+</head>
+<body>
+
+<div class="viewport" id="viewport">
+  <div class="grid-layer" id="grid-layer"></div>
+  <div class="world" id="world">
+    <div id="zones-layer"></div>
+    <svg class="wires-svg" id="wires-svg" width="1" height="1"></svg>
+    <div id="nodes-layer"></div>
+  </div>
+</div>
+
+<nav class="tab-bar" id="tab-bar" aria-label="Board phases"></nav>
+
+<div class="hud-pill hud-tl">
+  <span class="mini-dial" aria-hidden="true"></span>
+  <div class="title-wrap">
+    <div class="board-title" id="board-title"></div>
+    <div class="board-tag" id="board-tag"></div>
+  </div>
+</div>
+
+<div class="hud-pill hud-tc" id="hud-tc" onclick="jumpNextQuestion()">
+  <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+  <span class="notif-text" id="notif-text">0 of 0 done</span>
+  <button class="notif-next" id="notif-btn" type="button">Start &rarr;</button>
+</div>
+
+<div class="hud-pill hud-bl">
+  <button class="z-btn" type="button" onclick="stepZoom(-0.15)" title="Zoom out">&minus;</button>
+  <span class="z-val" id="zoom-val">100%</span>
+  <button class="z-btn" type="button" onclick="stepZoom(0.15)" title="Zoom in">+</button>
+  <button class="z-btn" type="button" onclick="fitToScreen(true)" title="Fit all cards">Fit</button>
+  <button class="z-btn" type="button" onclick="resetPositions()" title="Reset layout">Reset</button>
+  <button class="z-btn theme-btn" id="theme-btn" type="button" onclick="toggleTheme()" title="Toggle light or dark mode" aria-label="Toggle light or dark mode"></button>
+</div>
+
+<div class="hud-pill hud-bc" id="hud-bc">
+  <div class="reply-summary" id="reply-summary">Tap Start or click any card</div>
+  <button class="clear-mini" type="button" onclick="clearAnswers()">Clear</button>
+  <button class="copy-btn" type="button" id="copy-btn" onclick="copyReply()" disabled>Copy Reply</button>
+</div>
+
+<aside class="q-drawer" id="q-drawer" aria-label="Card details">
+  <div class="qd-head">
+    <div>
+      <div class="qd-kicker" id="qd-kicker">01</div>
+      <h2 class="qd-title" id="qd-title">Card Title</h2>
+    </div>
+    <button class="qd-close" type="button" onclick="closeDrawer()" title="Close">&times;</button>
+  </div>
+  <div class="qd-body" id="qd-body"></div>
+  <div class="qd-foot">
+    <button class="qd-step-btn" type="button" onclick="stepCard(-1)">&larr; Prev</button>
+    <button class="qd-step-btn primary" type="button" id="qd-next-btn" onclick="jumpNextQuestion()">Next &rarr;</button>
+  </div>
+</aside>
+
+<div class="fallback-copy-box" id="fallback-copy-box" role="dialog" aria-label="Copy text manually">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <strong style="font-size:12.5px;">Select and copy your reply</strong>
+    <button class="qd-close" type="button" onclick="closeFallbackBox()">&times;</button>
+  </div>
+  <textarea id="fallback-copy-ta" readonly></textarea>
+</div>
+
+<script>
+/*__BOARD_JS__*/
+</script>
+</body>
+</html>
