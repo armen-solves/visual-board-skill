@@ -1,7 +1,7 @@
 ---
 name: visual-board
 description: Build a lean offline interactive HTML board (flow diagram or mind map, optional grilling, optional phase tabs, and embedded card images) from a tiny JSON spec. Use ONLY for complex multi-step decisions or when the user did not understand an idea. Never use for simple one-step chats.
-version: 1.0.0
+version: 1.0.1
 license: MIT
 allowed-tools: Read Write Bash WebFetch
 metadata:
@@ -86,4 +86,4 @@ Open the generated `.html` file in any browser. It needs no internet, no server,
 
 - Keep every card title, question, and option in plain, direct language matching the saved `structure` (`concise` or `detailed`).
 - Do not edit `templates/board.html`, `templates/board.css`, or `templates/board.js` or add extra buttons or mode tabs when building a board.
-- Check the printed file size (target under 60 KB without embedded photos) and ask before deleting temporary JSON specs.
+- Check the printed file size (target under 65 KB without embedded photos) and ask before deleting temporary JSON specs.

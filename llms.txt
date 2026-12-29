@@ -14,10 +14,10 @@ Dependencies: Python 3 standard library only (safe under `python3 -I`). Zero run
 - `scripts/render_board.py`: Validates JSON, enforces image/path-traversal/DNS-pinning/SSRF/XSS/SVG/reserved-ID guards, auto-lays out `flow` and `mindmap` boards, and writes one offline HTML file. Flags: `--config`, `--template`, `--icons-dir`, `--fetch-images`, `--no-fetch-images`, `--allow-external-images`.
 - `templates/board.html`, `templates/board.css`, `templates/board.js`: Split responsive viewer shell, styles, and script with drag, pan, pinch-zoom, phase tabs, side/bottom drawer, live light/dark flip, `?page=`/`?open=` deep links, `Map`-backed state, and Copy Reply bar.
 - `references/schema.md`: Full JSON schema, CLI flags, security limits, icon aliases, and all 99 bundled Lucide icon names.
-- `examples/simple-grilling.json`: Single-page 4-card grilling flow ("Weekend Cabin Trip"). Renders to ~57 KB HTML.
+- `examples/simple-grilling.json`: Single-page 4-card grilling flow ("Weekend Cabin Trip"). Renders to ~64 KB HTML.
 - `examples/product-launch.json`: 3-tab board ("Launch a Neighbourhood Coffee Cart") mixing explain mind map, grilling flow, and opening-day flow with 3 embedded PNG assets.
 - `test_visual_board.py`: Stdlib self-check suite (`python3 -I test_visual_board.py` prints `VISUAL_BOARD_SELF_CHECK_OK`).
-- `NOTICE`: Creator credit plus Lucide, Material Symbols, Inter, and design inspirations.
+- `NOTICE`: Creator credit plus Lucide, Material Symbols, optional local font stack (Space Grotesk, Jost, IBM Plex Sans & Mono, Inter, JetBrains Mono), and design inspirations.
 - `screenshots/`: Headless desktop (`1440x900`) and mobile (`412x915`) previews with zero PNG metadata chunks.
 
 ## Security notes

@@ -19,7 +19,7 @@ I built `visual-board-skill` so an agent can hand you one clean clickable canvas
 | --- | --- | --- |
 | ![Desktop grilling flow](screenshots/desktop-grilling.png) | ![Multi-phase tabs and mind map](screenshots/desktop-phases.png) | <img src="screenshots/mobile-grilling.png" alt="Mobile grilling flow" width="260" /> |
 
-Left: `examples/simple-grilling.json` in `swiss-clean` mode with the side drawer open (`~57 KB` rendered HTML, including the live light/dark flip). Centre: `examples/product-launch.json` showing three Chrome-style phase tabs, a calm explain mind map, and an embedded PNG card illustration. Right: the same 4-card board at phone width (`412x915`) with card `01` zoomed cleanly above the open bottom-sheet drawer.
+Left: `examples/simple-grilling.json` in `swiss-clean` mode with the side drawer open (`~64 KB` rendered HTML, including the live light/dark flip). Centre: `examples/product-launch.json` showing three Chrome-style phase tabs, a calm explain mind map, and an embedded PNG card illustration. Right: the same 4-card board at phone width (`412x915`) with card `01` zoomed cleanly above the open bottom-sheet drawer.
 
 ## Quickstart (60 seconds)
 
@@ -56,14 +56,14 @@ Run `python3 -I scripts/setup_profile.py --show` at any time to check your saved
 
 ## What it does
 
-- **Grilling flow.** Cards sit in clean left-to-right zones. Each card opens a side drawer with optional Yes/No buttons, recommended ticks, single or multi-select choices, and a custom note box. One click on `Copy Reply` builds a neat summary line to paste back into chat.
-- **Mind map.** Set `view: "mindmap"` when an idea feels confusing. A centre root card branches left and right into colour-coded topics you can click to read calmly.
+- **Grilling flow.** Cards sit in clean left-to-right zones. Each card opens a side drawer with optional Yes/No buttons, recommended ticks, single or multi-select choices, a custom note box, and a `Clear card` link when answered. On multi-tab boards, `Copy All` copies every answered question across all tabs together in one neat summary line; `Clear tab` clears only the open tab, and `Clear all` uses a 2-click confirmation so you never lose progress by accident.
+- **Mind map.** Set `view: "mindmap"` when an idea feels confusing. A centre root card branches left and right with mirrored card edges facing the wires so you can read calmly.
 - **Optional grilling.** Set `"grilling": false` for quiet reading with zero progress pills or nagging badges. Leave it out and the renderer turns grilling on only when a card has `question`, `ticks`, or a non-false `ynLabel`.
 - **Chrome-style phase tabs.** Add `"pages": [...]` with two or more sections to split a large project across tabs, each with its own view, grilling mode, and answer badge count. Single-page boards hide the tab bar.
 - **Card images.** Add `"image"` to any card to embed PNG, JPEG, WebP, or GIF visuals (`contain` or `cover` framing) straight into the HTML as base64 data URIs so the file stays portable offline.
-- **Live light/dark flip.** Click the moon or sun icon in the bottom-left zoom bar to switch any board between its native palette and WCAG-AA dark or light mode in real time (saved in browser `localStorage` when available).
+- **Live light/dark flip.** Click the moon or sun icon in the bottom-left zoom bar to switch any board between its native palette and WCAG-AA dark or light mode in real time. Custom brand accents, contrast-checked foregrounds, and explicit zone colours stay intact on flip, and theme choice is saved per board in browser `localStorage`.
 - **Phone, tablet, and desktop layouts.** Touch pinch-to-zoom, pan, drag-to-arrange cards, keyboard arrows, Escape to close, `?open=<id>` / `?page=<id>` deep links, and a mobile bottom sheet drawer all work out of the box.
-- **Zero template edits.** Agents only write small JSON specs. `templates/board.html`, `templates/board.css`, and `templates/board.js` stay untouched, and un-imaged boards stay around 57 KB.
+- **Zero template edits.** Agents only write small JSON specs. `templates/board.html`, `templates/board.css`, and `templates/board.js` stay untouched, and un-imaged boards stay around 64 KB.
 
 ## Security and self-check
 
@@ -94,7 +94,7 @@ Thank you to the projects and ideas that shaped this skill. Full details live in
 
 - **Lucide Icons** (`lucide-static v1.80.0`, ISC Licence, with Feather-derived icons under MIT Licence). 99 icons bundled in `assets/icons/lucide/` with original licence text in [assets/icons/lucide/LICENSE](assets/icons/lucide/LICENSE).
 - **Google Material Symbols** (Apache 2.0, `https://fonts.google.com/icons`). Supported via optional local `--icons-dir`; not bundled.
-- **Inter typeface** (Rasmus Andersson, SIL Open Font License 1.1). Used from your system when installed locally, with system sans-serif fallbacks; not bundled.
+- **Optional local system typefaces** (referenced by CSS stack only, never bundled or fetched): Space Grotesk (Florian Karsten, SIL OFL 1.1), Jost (Owen Earl / indestructible type*, SIL OFL 1.1), IBM Plex Sans & Mono (IBM, SIL OFL 1.1), Inter (Rasmus Andersson, SIL OFL 1.1), and JetBrains Mono (JetBrains, SIL OFL 1.1), with native system sans-serif and monospace fallbacks.
 - **Design inspirations** (no third-party source code copied): [tldraw](https://www.tldraw.com) for the calm infinite canvas, [n8n](https://n8n.io) for node cards and curved edge wiring, [JSON Canvas](https://jsoncanvas.org) for compact node/edge JSON, Swiss International Typographic Style for grid clarity, and *Atomic Habits* by James Clear (Four Laws of Behavior Change) for obvious defaults and low friction.
 
 ## FAQ

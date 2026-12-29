@@ -27,7 +27,7 @@ Theme presets:
 - `midnight-studio`: Dark slate canvas, deep charcoal cards, light slate text, green Yes and red No highlights.
 - `nordic-mint`: Soft mint canvas, clean white cards, deep pine ink, and crisp red highlights.
 
-When `bg` or `surface` has low relative luminance (under `0.22`), the renderer switches the matching canvas or card polarity independently so text stays readable on mixed light/dark themes too.
+When `bg` or `surface` has low relative luminance (under `0.22`), the renderer switches the matching canvas or card polarity independently so text stays readable on mixed light/dark themes too. Setting a custom `accent` also derives contrast-checked `--signal-fg` / `--signal-ink` values, neutral zone defaults, an accent-led mind map branch palette, and matching dark/light flip colours while keeping explicit `spec.json` zone colours intact.
 
 `setup_profile.py` flags:
 

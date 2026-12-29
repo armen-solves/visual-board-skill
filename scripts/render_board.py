@@ -228,9 +228,9 @@ THEME_PRESETS = {
             "--note-pill-border": "#3A455C",
             "--checked-bg": "#252D3F",
             "--active-ring": "rgba(148, 163, 184, 0.22)",
-            "--root-icon-bg": "rgba(91, 155, 255, 0.18)",
-            "--root-icon-border": "rgba(91, 155, 255, 0.38)",
-            "--root-icon-ink": "#EBF2FF",
+            "--root-icon-bg": "rgba(255, 255, 255, 0.12)",
+            "--root-icon-border": "rgba(255, 255, 255, 0.24)",
+            "--root-icon-ink": "#F8FAFC",
             "--track-bg": "#262F42",
             "--shadow-sm": "0 4px 14px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24)",
             "--shadow-md": "0 14px 34px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28)",
@@ -307,6 +307,8 @@ def fail(msg):
 
 def _hex_to_rgb(h):
     h = h.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
@@ -326,6 +328,202 @@ def _luminance(h):
 
     r, g, b = _hex_to_rgb(h)
     return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def _contrast_ratio(h1, h2):
+    l1, l2 = _luminance(h1), _luminance(h2)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _mix_hex(a, b, t):
+    r1, g1, b1 = _hex_to_rgb(a)
+    r2, g2, b2 = _hex_to_rgb(b)
+    return _rgb_to_hex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t)
+
+
+def _pick_fg(bg_hex):
+    return "#111111" if _contrast_ratio("#111111", bg_hex) >= _contrast_ratio("#FFFFFF", bg_hex) else "#FFFFFF"
+
+
+def _ensure_contrast(fg_hex, bg_hex, min_ratio=4.5):
+    if _contrast_ratio(fg_hex, bg_hex) >= min_ratio:
+        return fg_hex
+    target = "#FFFFFF" if _luminance(bg_hex) < 0.22 else "#111111"
+    for step in range(1, 21):
+        cand = _mix_hex(fg_hex, target, step / 20.0)
+        if _contrast_ratio(cand, bg_hex) >= min_ratio:
+            return cand
+    return target
+
+
+def _is_warm_hex(h):
+    if not h:
+        return False
+    r, g, b = _hex_to_rgb(h)
+    return r >= g >= b and (r - b) >= 3
+
+
+def _derive_accent_vars(acc, sf_hex, is_dark):
+    sig = _ensure_contrast(acc, sf_hex, 3.0)
+    r, g, b = _hex_to_rgb(sig)
+    return {
+        "--signal": sig,
+        "--signal-fg": _pick_fg(sig),
+        "--signal-ink": _ensure_contrast(sig, sf_hex, 4.5),
+        "--signal-ring": f"rgba({r},{g},{b},{0.34 if is_dark else 0.30})",
+        "--warn-soft": f"rgba({r},{g},{b},{0.20 if is_dark else 0.12})",
+        "--warn-border": _mix_hex(sig, sf_hex, 0.26 if is_dark else 0.44),
+        "--warn-dial": _mix_hex(sig, sf_hex, 0.20 if is_dark else 0.32),
+        "--checked-bg": f"rgba({r},{g},{b},{0.16 if is_dark else 0.08})",
+    }
+
+
+def _neutral_zones_for(sf_hex, bg_hex, is_dark, acc=None):
+    ink = "#F0ECE5" if (is_dark and _is_warm_hex(sf_hex or bg_hex)) else ("#E5E9F2" if is_dark else "#141312")
+    base_hex = sf_hex or bg_hex or ("#1C1B19" if is_dark else "#FFFFFF")
+    r, g, b = _hex_to_rgb(base_hex)
+    border = _mix_hex(base_hex, "#FFFFFF" if is_dark else "#141312", 0.16 if is_dark else 0.14)
+    dot0 = _ensure_contrast(acc, base_hex, 3.0) if acc else ink
+    return (
+        {"bg": f"rgba({r},{g},{b},{0.54 if is_dark else 0.56})", "border": border, "dot": dot0},
+        {"bg": f"rgba({r},{g},{b},{0.48 if is_dark else 0.48})", "border": border, "dot": ink},
+    )
+
+
+def _accent_palette_for(acc, is_dark):
+    if is_dark:
+        return [acc, "#C8C2B8", "#9E978C", "#DDD7CC"]
+    return [acc, "#5E5A53", "#857F75", "#3A3732"]
+
+
+WARM_DARK_VARS = {
+    "--dial-hi": "#1B1917",
+    "--dial-mid": "#131210",
+    "--dial-edge": "#0C0B0A",
+    "--grid-dot": "#2E2B26",
+    "--surface": "#1D1B18",
+    "--surface-2": "#171613",
+    "--surface-alt": "#26231F",
+    "--surface-hud": "rgba(25, 23, 20, 0.94)",
+    "--surface-drawer": "rgba(29, 27, 24, 0.98)",
+    "--surface-tabbar": "rgba(18, 17, 15, 0.96)",
+    "--surface-hover": "#2B2823",
+    "--icon-col-top": "#23201C",
+    "--icon-col-bot": "#1A1815",
+    "--img-frame-hi": "#25221E",
+    "--img-frame-lo": "#171613",
+    "--zone-pill-bg": "rgba(29, 27, 24, 0.94)",
+    "--zone-inset": "rgba(255, 255, 255, 0.04)",
+    "--border-hud": "#35312B",
+    "--border-card-hi": "rgba(255, 255, 255, 0.05)",
+    "--border-tab": "#35312B",
+    "--border-divider": "#302C27",
+    "--border-input": "#403B34",
+    "--pvd-top": "#38342E",
+    "--pvd-bot": "#24211D",
+    "--card-active-border": "#EAE4DA",
+    "--btn-ink": "#FAF7F2",
+    "--steel": "#787166",
+    "--steel-soft": "#34302A",
+    "--wire": "#7D766B",
+    "--wire-label-border": "#3E3932",
+    "--wire-label-ink": "#E2DBD0",
+    "--ink": "#F2EDE4",
+    "--ink-soft": "#C6BEB2",
+    "--tab-ink": "#C6BEB2",
+    "--ink-muted": "#968E82",
+    "--signal": "#D86245",
+    "--signal-fg": "#111111",
+    "--signal-ink": "#F08C72",
+    "--signal-ring": "rgba(216, 98, 69, 0.34)",
+    "--done": "#228653",
+    "--done-fg": "#FFFFFF",
+    "--done-ink": "#5ED695",
+    "--done-soft": "rgba(34, 134, 83, 0.20)",
+    "--done-border": "#2E7D5E",
+    "--done-dial": "#2E7D5E",
+    "--warn-soft": "rgba(216, 98, 69, 0.20)",
+    "--warn-border": "#B85138",
+    "--warn-dial": "#B85138",
+    "--note-bg": "#272420",
+    "--note-border": "#48423A",
+    "--note-pill-bg": "#2A2622",
+    "--note-pill-border": "#3F3A33",
+    "--checked-bg": "#2B211C",
+    "--active-ring": "rgba(234, 228, 218, 0.18)",
+    "--root-icon-bg": "rgba(255, 255, 255, 0.12)",
+    "--root-icon-border": "rgba(255, 255, 255, 0.24)",
+    "--root-icon-ink": "#FAF7F2",
+    "--track-bg": "#2E2B26",
+    "--shadow-sm": "0 4px 14px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.24)",
+    "--shadow-md": "0 14px 34px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28)",
+    "--shadow-lg": "0 24px 60px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(0, 0, 0, 0.34)",
+}
+
+SWISS_LIGHT_VARS = {
+    "--dial-hi": "#FDFDFE",
+    "--dial-mid": "#F4F5F8",
+    "--dial-edge": "#E6E9F0",
+    "--grid-dot": "#CCD2DD",
+    "--surface": "#FFFFFF",
+    "--surface-2": "#F9FAFC",
+    "--surface-alt": "#F3F5F9",
+    "--surface-hud": "rgba(253, 253, 254, 0.90)",
+    "--surface-drawer": "rgba(255, 255, 255, 0.97)",
+    "--surface-tabbar": "rgba(233, 237, 243, 0.96)",
+    "--surface-hover": "#ECEFF5",
+    "--icon-col-top": "#F6F7FA",
+    "--icon-col-bot": "#EEF0F5",
+    "--img-frame-hi": "#FFFFFF",
+    "--img-frame-lo": "#F1F4F9",
+    "--zone-pill-bg": "rgba(253, 253, 254, 0.92)",
+    "--zone-inset": "rgba(255, 255, 255, 0.85)",
+    "--border-hud": "#D6DCE6",
+    "--border-card-hi": "#FFFFFF",
+    "--border-tab": "#CFD6E2",
+    "--border-divider": "#E5E9F0",
+    "--border-input": "#D6DCE6",
+    "--pvd-top": "#1D2028",
+    "--pvd-bot": "#0C0D10",
+    "--card-active-border": "#0C0D10",
+    "--btn-ink": "#FFFFFF",
+    "--steel": "#A8B1BF",
+    "--steel-soft": "#DCE1EA",
+    "--wire": "#8C95A6",
+    "--wire-label-border": "#CDD4E0",
+    "--wire-label-ink": "#4B5362",
+    "--ink": "#0C0D10",
+    "--ink-soft": "#3D4350",
+    "--tab-ink": "#3D4350",
+    "--ink-muted": "#5B6373",
+    "--signal": "#D9171C",
+    "--signal-fg": "#FFFFFF",
+    "--signal-ink": "#D9171C",
+    "--signal-ring": "rgba(217, 23, 28, 0.28)",
+    "--done": "#15803D",
+    "--done-fg": "#FFFFFF",
+    "--done-ink": "#15803D",
+    "--done-soft": "#EAF8EF",
+    "--done-border": "#9DD8B3",
+    "--done-dial": "#BCE6CB",
+    "--warn-soft": "#FFF1F1",
+    "--warn-border": "#E7A4A6",
+    "--warn-dial": "#F0B6B8",
+    "--note-bg": "#F1F4F9",
+    "--note-border": "#B5C0D1",
+    "--note-pill-bg": "#EEF2F7",
+    "--note-pill-border": "#D3DAE6",
+    "--checked-bg": "#F6F8FB",
+    "--active-ring": "rgba(12, 13, 16, 0.08)",
+    "--root-icon-bg": "rgba(255, 255, 255, 0.12)",
+    "--root-icon-border": "rgba(255, 255, 255, 0.22)",
+    "--root-icon-ink": "#FFFFFF",
+    "--track-bg": "#E5E9F0",
+    "--shadow-sm": "0 3px 10px rgba(12, 13, 16, 0.06), 0 1px 2px rgba(12, 13, 16, 0.04)",
+    "--shadow-md": "0 12px 30px rgba(12, 13, 16, 0.09), 0 2px 6px rgba(12, 13, 16, 0.05)",
+    "--shadow-lg": "0 22px 54px rgba(12, 13, 16, 0.16), 0 4px 12px rgba(12, 13, 16, 0.06)",
+}
 
 
 def load_profile(config_path):
@@ -389,8 +587,17 @@ def build_theme(profile):
         is_dark_bg = base_dark
         is_dark_surface = base_dark
 
-    dark_vars = THEME_PRESETS["midnight-studio"]["vars"]
-    light_fallback = base["vars"] if not base_dark else {}
+    warm_tone = (
+        profile["preset"] == "warm-editorial"
+        or _is_warm_hex(profile["bg"])
+        or _is_warm_hex(profile["surface"])
+    )
+    dark_vars = dict(WARM_DARK_VARS if warm_tone else THEME_PRESETS["midnight-studio"]["vars"])
+    light_fallback = (
+        dict(THEME_PRESETS["warm-editorial"]["vars"])
+        if (warm_tone and (base_dark or not profile["accent"]))
+        else (dict(base["vars"]) if not base_dark else {})
+    )
     surface_src = dark_vars if is_dark_surface else light_fallback
     canvas_src = dark_vars if is_dark_bg else light_fallback
 
@@ -411,21 +618,20 @@ def build_theme(profile):
             ):
                 vars_map.setdefault(k, v)
 
-    if profile["accent"]:
-        acc = profile["accent"]
-        r, g, b = _hex_to_rgb(acc)
-        vars_map["--signal"] = acc
-        vars_map["--signal-ink"] = acc
-        vars_map["--signal-ring"] = f"rgba({r},{g},{b},0.30)"
     if profile["bg"]:
         bg = profile["bg"]
         vars_map["--dial-mid"] = bg
         vars_map["--dial-hi"] = _shift_hex(bg, 10 if not is_dark_bg else 8)
         vars_map["--dial-edge"] = _shift_hex(bg, -14 if not is_dark_bg else -6)
-        vars_map["--grid-dot"] = _shift_hex(bg, -38 if not is_dark_bg else 24)
-        r, g, b = _hex_to_rgb(_shift_hex(bg, -10 if not is_dark_bg else -3))
+        vars_map["--grid-dot"] = _shift_hex(bg, -34 if not is_dark_bg else 24)
+        tab_base = _shift_hex(bg, -10 if not is_dark_bg else -3)
+        r, g, b = _hex_to_rgb(tab_base)
         vars_map["--surface-tabbar"] = f"rgba({r},{g},{b},0.96)"
-        vars_map["--tab-ink"] = "#BAC4D6" if is_dark_bg else "#3D4350"
+        vars_map["--border-tab"] = _shift_hex(bg, -26 if not is_dark_bg else 28)
+        if is_dark_bg != is_dark_surface or not warm_tone:
+            vars_map["--tab-ink"] = "#BAC4D6" if is_dark_bg else "#3D4350"
+        else:
+            vars_map["--tab-ink"] = "#C6BEB2" if is_dark_bg else "#4A4038"
     if profile["surface"]:
         sf = profile["surface"]
         r, g, b = _hex_to_rgb(sf)
@@ -440,46 +646,95 @@ def build_theme(profile):
         vars_map["--img-frame-hi"] = sf if not is_dark_surface else _shift_hex(sf, 9)
         vars_map["--img-frame-lo"] = _shift_hex(sf, -14 if not is_dark_surface else -4)
         vars_map["--zone-pill-bg"] = f"rgba({r},{g},{b},0.92)"
+        if warm_tone:
+            edge_target = "#FFFFFF" if is_dark_surface else "#141312"
+            vars_map["--border-hud"] = _mix_hex(sf, edge_target, 0.16 if not is_dark_surface else 0.15)
+            vars_map["--border-divider"] = _mix_hex(sf, edge_target, 0.12 if not is_dark_surface else 0.12)
+            vars_map["--border-input"] = _mix_hex(sf, edge_target, 0.18 if not is_dark_surface else 0.18)
+            vars_map["--steel-soft"] = _mix_hex(sf, edge_target, 0.14 if not is_dark_surface else 0.14)
+            vars_map["--steel"] = _mix_hex(sf, edge_target, 0.42 if not is_dark_surface else 0.36)
+            vars_map["--wire"] = _mix_hex(sf, edge_target, 0.40 if not is_dark_surface else 0.38)
+            vars_map["--wire-label-border"] = _mix_hex(sf, edge_target, 0.18 if not is_dark_surface else 0.18)
+            vars_map["--note-bg"] = _shift_hex(sf, -11 if not is_dark_surface else 9)
+            vars_map["--note-border"] = _mix_hex(sf, edge_target, 0.24 if not is_dark_surface else 0.22)
+            vars_map["--note-pill-bg"] = _shift_hex(sf, -12 if not is_dark_surface else 11)
+            vars_map["--note-pill-border"] = _mix_hex(sf, edge_target, 0.18 if not is_dark_surface else 0.18)
+            vars_map["--track-bg"] = _shift_hex(sf, -18 if not is_dark_surface else 14)
+            vars_map["--checked-bg"] = _shift_hex(sf, -7 if not is_dark_surface else 10)
+            vars_map["--border-card-hi"] = "rgba(255,255,255,0.05)" if is_dark_surface else _shift_hex(sf, 6)
+
+    eff_sf = profile["surface"] or vars_map.get("--surface") or ("#1B202C" if is_dark_surface else "#FFFFFF")
+    if profile["accent"]:
+        vars_map.update(_derive_accent_vars(profile["accent"], eff_sf, is_dark_surface))
 
     css_parts = []
     if vars_map:
         decls = ";".join(f"{k}:{v}" for k, v in vars_map.items())
         css_parts.append(f":root{{{decls}}}")
+
     if is_dark_surface:
-        css_parts.append(
-            "body.theme-light{"
-            "--dial-hi:#FDFDFE;--dial-mid:#F4F5F8;--dial-edge:#E6E9F0;--grid-dot:#CCD2DD;"
-            "--surface:#FFF;--surface-2:#F9FAFC;--surface-alt:#F3F5F9;--surface-hud:rgba(253,253,254,.9);"
-            "--surface-drawer:rgba(255,255,255,.97);--surface-tabbar:rgba(233,237,243,.96);"
-            "--surface-hover:#ECEFF5;--icon-col-top:#F6F7FA;--icon-col-bot:#EEF0F5;"
-            "--img-frame-hi:#FFF;--img-frame-lo:#F1F4F9;--zone-pill-bg:rgba(253,253,254,.92);"
-            "--zone-inset:rgba(255,255,255,.85);--border-hud:#D6DCE6;--border-card-hi:#FFF;"
-            "--border-tab:#CFD6E2;--border-divider:#E5E9F0;--border-input:#D6DCE6;"
-            "--pvd-top:#1D2028;--pvd-bot:#0C0D10;--card-active-border:#0C0D10;--btn-ink:#FFF;"
-            "--steel:#A8B1BF;--steel-soft:#DCE1EA;--wire:#8C95A6;--wire-label-border:#CDD4E0;"
-            "--wire-label-ink:#4B5362;--ink:#0C0D10;--ink-soft:#3D4350;--tab-ink:#3D4350;"
-            "--ink-muted:#5B6373;--signal:#D9171C;--signal-ink:#D9171C;--signal-ring:rgba(217,23,28,.28);"
-            "--done:#15803D;--done-ink:#15803D;--done-soft:#EAF8EF;--done-border:#9DD8B3;"
-            "--done-dial:#BCE6CB;--warn-soft:#FFF1F1;--warn-border:#E7A4A6;--warn-dial:#F0B6B8;"
-            "--note-bg:#F1F4F9;--note-border:#B5C0D1;--note-pill-bg:#EEF2F7;--note-pill-border:#D3DAE6;"
-            "--checked-bg:#F6F8FB;--active-ring:rgba(12,13,16,.08);--root-icon-bg:rgba(255,255,255,.12);"
-            "--root-icon-border:rgba(255,255,255,.22);--root-icon-ink:#FFF;--track-bg:#E5E9F0;"
-            "--shadow-sm:0 3px 10px rgba(12,13,16,.06),0 1px 2px rgba(12,13,16,.04);"
-            "--shadow-md:0 12px 30px rgba(12,13,16,.09),0 2px 6px rgba(12,13,16,.05);"
-            "--shadow-lg:0 22px 54px rgba(12,13,16,.16),0 4px 12px rgba(12,13,16,.06)}"
-        )
+        flip_vars = dict(THEME_PRESETS["warm-editorial"]["vars"] if warm_tone else SWISS_LIGHT_VARS)
+        if warm_tone:
+            for k, v in SWISS_LIGHT_VARS.items():
+                flip_vars.setdefault(k, v)
+        if profile["accent"]:
+            flip_vars.update(_derive_accent_vars(profile["accent"], flip_vars["--surface"], False))
+        flip_decls = ";".join(f"{k}:{v}" for k, v in flip_vars.items())
+        css_parts.append(f"body.theme-light{{{flip_decls}}}")
     else:
-        dark_decls = ";".join(f"{k}:{v}" for k, v in dark_vars.items())
-        css_parts.append(f"body.theme-dark{{{dark_decls}}}")
+        flip_vars = dict(dark_vars)
+        if profile["accent"]:
+            flip_vars.update(_derive_accent_vars(profile["accent"], flip_vars["--surface"], True))
+        flip_decls = ";".join(f"{k}:{v}" for k, v in flip_vars.items())
+        css_parts.append(f"body.theme-dark{{{flip_decls}}}")
     css_text = "".join(css_parts)
 
-    if is_dark_bg:
+    if profile["accent"]:
+        zones = _neutral_zones_for(eff_sf, profile["bg"], is_dark_surface, profile["accent"])
+        accents = _accent_palette_for(profile["accent"], is_dark_surface)
+    elif warm_tone:
+        if is_dark_surface:
+            zones = _neutral_zones_for(eff_sf, profile["bg"], True, "#D86245")
+            accents = _accent_palette_for("#D86245", True)
+        else:
+            zones = THEME_PRESETS["warm-editorial"]["zones"]
+            accents = THEME_PRESETS["warm-editorial"]["accents"]
+    elif is_dark_surface:
         zones = base["zones"] if base_dark else DARK_ZONE_DEFAULTS
         accents = base["accents"] if base_dark else DARK_ACCENTS
     else:
         zones = base["zones"] if not base_dark else LIGHT_ZONE_DEFAULTS
         accents = base["accents"] if not base_dark else LIGHT_ACCENTS
     return css_text, zones, accents
+
+
+def build_theme_zones(profile):
+    base = THEME_PRESETS[profile["preset"]]
+    warm_tone = (
+        profile["preset"] == "warm-editorial"
+        or _is_warm_hex(profile["bg"])
+        or _is_warm_hex(profile["surface"])
+    )
+    if profile["accent"]:
+        light_sf = profile["surface"] if (profile["surface"] and _luminance(profile["surface"]) >= 0.22) else ("#FAF7F2" if warm_tone else "#FFFFFF")
+        light_bg = profile["bg"] if (profile["bg"] and _luminance(profile["bg"]) >= 0.22) else ("#F0ECE5" if warm_tone else "#F4F5F8")
+        dark_sf = profile["surface"] if (profile["surface"] and _luminance(profile["surface"]) < 0.22) else ("#1D1B18" if warm_tone else "#1B202C")
+        dark_bg = profile["bg"] if (profile["bg"] and _luminance(profile["bg"]) < 0.22) else ("#131210" if warm_tone else "#10141C")
+        return {
+            "light": list(_neutral_zones_for(light_sf, light_bg, False, profile["accent"])),
+            "dark": list(_neutral_zones_for(dark_sf, dark_bg, True, profile["accent"])),
+        }
+    if warm_tone:
+        dark_sf = profile["surface"] if (profile["surface"] and _luminance(profile["surface"]) < 0.22) else "#1D1B18"
+        dark_bg = profile["bg"] if (profile["bg"] and _luminance(profile["bg"]) < 0.22) else "#131210"
+        return {
+            "light": list(THEME_PRESETS["warm-editorial"]["zones"]),
+            "dark": list(_neutral_zones_for(dark_sf, dark_bg, True, "#D86245")),
+        }
+    return {
+        "light": list(base["zones"] if not base["dark"] else LIGHT_ZONE_DEFAULTS),
+        "dark": list(base["zones"] if base["dark"] else DARK_ZONE_DEFAULTS),
+    }
 
 
 def local_tag(tag):
@@ -878,9 +1133,14 @@ def validate_section(raw, default_title, default_view, zone_defaults, ctx_label=
         for coord in ("x", "y", "w", "h"):
             if coord in zd and zd[coord] is not None:
                 zd[coord] = _check_finite_num(zd[coord], f"{prefix}zone {idx} field '{coord}'")
+        custom_fields = []
         for cfield in ("bg", "border", "dot"):
+            if cfield in z and z[cfield] is not None:
+                custom_fields.append(cfield)
             if cfield in zd and zd[cfield] is not None:
                 zd[cfield] = _check_css_color(zd[cfield], f"{prefix}zone {idx} field '{cfield}'")
+        if custom_fields:
+            zd["_custom"] = custom_fields
         clean_zones.append(zd)
 
     raw_grilling = raw.get("grilling")
@@ -1115,7 +1375,7 @@ def layout_mindmap(board, palette):
     right_kids, left_kids = [], []
     rw = lw = 0
     for idx, cid in enumerate(top):
-        accent = by_id[cid].get("accent") or palette[(idx + 1) % len(palette)]
+        accent = by_id[cid].get("accent") or palette[idx % len(palette)]
         stack = [cid]
         while stack:
             cur = stack.pop()
@@ -1354,7 +1614,7 @@ def compact_js_block(js):
     buf = []
     chunks = []
     for line in js.splitlines():
-        if "/*__ICONS_DATA__*/" in line or "/*__BOARD_DATA__*/" in line:
+        if "/*__THEME_ZONES__*/" in line or "/*__ICONS_DATA__*/" in line or "/*__BOARD_DATA__*/" in line:
             if buf:
                 chunks.append(_compact_js_segment("\n".join(buf)))
                 buf = []
@@ -1470,6 +1730,7 @@ def main():
 
     profile = load_profile(cfg_path)
     theme_css, zone_defaults, accent_palette = build_theme(profile)
+    theme_zones = build_theme_zones(profile)
 
     try:
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
@@ -1520,6 +1781,7 @@ def main():
         tpl = tpl.replace(board_js_marker, js_path.read_text(encoding="utf-8"), 1)
 
     theme_marker = "/*__THEME_CSS__*/"
+    zones_marker = "/*__THEME_ZONES__*/{}"
     icons_marker = "/*__ICONS_DATA__*/{}"
     board_marker = '/*__BOARD_DATA__*/{"title":"","subtitle":"","view":"flow","zones":[],"nodes":[],"edges":[]}'
     if icons_marker not in tpl or board_marker not in tpl:
@@ -1531,6 +1793,8 @@ def main():
 
     html = compact_html(tpl)
     # Replace data markers before injecting <title> so title text cannot collide with markers.
+    if zones_marker in html:
+        html = html.replace(zones_marker, safe_json_for_script(theme_zones), 1)
     html = html.replace(icons_marker, safe_json_for_script(icons), 1)
     html = html.replace(board_marker, safe_json_for_script(board), 1)
     html = html.replace("<title></title>", f"<title>{html_lib.escape(board['title'])}</title>", 1)

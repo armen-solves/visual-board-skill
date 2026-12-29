@@ -47,7 +47,7 @@
 
 <div class="hud-pill hud-bc" id="hud-bc">
   <div class="reply-summary" id="reply-summary">Tap Start or click any card</div>
-  <button class="clear-mini" type="button" onclick="clearAnswers()">Clear</button>
+  <button class="clear-mini" type="button" id="clear-btn" onclick="clearAnswers()">Clear</button>
   <button class="copy-btn" type="button" id="copy-btn" onclick="copyReply()" disabled>Copy Reply</button>
 </div>
 
@@ -62,6 +62,7 @@
   <div class="qd-body" id="qd-body"></div>
   <div class="qd-foot">
     <button class="qd-step-btn" type="button" onclick="stepCard(-1)">&larr; Prev</button>
+    <button class="qd-clear-card" type="button" id="qd-clear-btn" onclick="clearCurrentCard()" hidden>Clear card</button>
     <button class="qd-step-btn primary" type="button" id="qd-next-btn" onclick="jumpNextQuestion()">Next &rarr;</button>
   </div>
 </aside>

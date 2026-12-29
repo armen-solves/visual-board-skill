@@ -253,6 +253,7 @@ viewportEl.addEventListener("pointermove", ev => {
       n.y = Math.round(dragNode.origY + dy);
       dragNode.el.style.left = n.x + "px";
       dragNode.el.style.top = n.y + "px";
+      syncBranchSides();
       renderWires();
     }
     return;
@@ -321,9 +322,22 @@ function anchorPt(a, b) {
   return { x: ca.x, y: dy >= 0 ? a.y + ah : a.y, horiz: false };
 }
 
-const THEME_KEY = "vb-theme";
+function boardStorageKey() {
+  const raw = (INITIAL_BOARD.title || INITIAL_BOARD.name || "") + "|" + (HAS_TABS ? pagesState.map(p => p.id).join(",") : (board.view || "flow"));
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return "vb-theme-" + (h >>> 0).toString(36);
+}
+
+const THEME_KEY = boardStorageKey();
 let themeOverride = null;
-const THEME_ZONES = {
+let clearAllArmed = false;
+let clearAllTimer = null;
+const THEME_ZONES = /*__THEME_ZONES__*/{};
+const FALLBACK_THEME_ZONES = {
   dark: [
     { bg: "rgba(28, 33, 45, 0.58)", border: "#343D52", dot: "#E5E9F2" },
     { bg: "rgba(25, 36, 56, 0.58)", border: "#324A72", dot: "#E05258" },
@@ -340,22 +354,26 @@ const THEME_ZONES = {
 const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
 
-function isDarkHex(c) {
-  const m = /^#([0-9a-f]{6})$/i.exec((c || "").trim());
-  if (!m) return false;
-  const v = parseInt(m[1], 16);
-  return (0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) < 110;
-}
-
-function isLightHex(c) {
-  const m = /^#([0-9a-f]{6})$/i.exec((c || "").trim());
-  if (!m) return false;
-  const v = parseInt(m[1], 16);
+function hexLuminance(c) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c || "").trim());
+  if (!m) return null;
+  const hex = m[1].length === 3 ? m[1].replace(/./g, ch => ch + ch) : m[1];
+  const v = parseInt(hex, 16);
   const chan = x => {
     const s = x / 255;
     return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
   };
-  return (0.2126 * chan((v >> 16) & 255) + 0.7152 * chan((v >> 8) & 255) + 0.0722 * chan(v & 255)) > 0.72;
+  return 0.2126 * chan((v >> 16) & 255) + 0.7152 * chan((v >> 8) & 255) + 0.0722 * chan(v & 255);
+}
+
+function isDarkHex(c) {
+  const l = hexLuminance(c);
+  return l !== null && l < 0.22;
+}
+
+function isLightHex(c) {
+  const l = hexLuminance(c);
+  return l !== null && l > 0.72;
 }
 
 const BASE_IS_DARK = isDarkHex(cssVar("--surface", "#FFFFFF"));
@@ -363,6 +381,14 @@ const BASE_IS_DARK = isDarkHex(cssVar("--surface", "#FFFFFF"));
 function isDarkTheme() {
   if (themeOverride) return themeOverride === "dark";
   return BASE_IS_DARK;
+}
+
+function resolveAccentColor(accent) {
+  const dark = isDarkTheme();
+  const fallback = cssVar("--ink-soft", dark ? "#BAC4D6" : "#4B5362");
+  if (dark && isDarkHex(accent)) return fallback;
+  if (!dark && isLightHex(accent)) return fallback;
+  return accent;
 }
 
 function updateThemeBtn() {
@@ -392,14 +418,19 @@ function toggleTheme() {
 }
 
 function renderZones() {
-  const zp = themeOverride ? THEME_ZONES[themeOverride] : null;
+  const mode = themeOverride;
+  const pool = mode ? ((THEME_ZONES && THEME_ZONES[mode]) || FALLBACK_THEME_ZONES[mode]) : null;
+  const defBg = cssVar("--surface-hud", "rgba(255,255,255,0.56)");
+  const defBorder = cssVar("--steel-soft", "#CCD3E0");
+  const defDot = cssVar("--ink", "#0C0D10");
   zonesEl.innerHTML = (board.zones || []).map((z, idx) => {
     const zx = Number(z.x) || 0, zy = Number(z.y) || 0;
     const zw = Number(z.w) || 0, zh = Number(z.h) || 0;
-    const ov = zp ? zp[idx % zp.length] : null;
-    const bg = ov ? ov.bg : (z.bg || "rgba(255,255,255,0.56)");
-    const border = ov ? ov.border : (z.border || "#CCD3E0");
-    const dot = ov ? ov.dot : (z.dot || "#0C0D10");
+    const custom = Array.isArray(z._custom) ? z._custom : [];
+    const ov = pool && pool.length ? pool[idx % pool.length] : null;
+    const bg = (ov && !custom.includes("bg")) ? ov.bg : (z.bg || defBg);
+    const border = (ov && !custom.includes("border")) ? ov.border : (z.border || defBorder);
+    const dot = (ov && !custom.includes("dot")) ? ov.dot : (z.dot || defDot);
     return (
       '<div class="zone-box" style="left:' + zx + 'px;top:' + zy + 'px;width:' + zw + 'px;height:' + zh + 'px;--zone-bg:' + esc(bg) + ';--zone-border:' + esc(border) + ';--zone-dot:' + esc(dot) + ';">' +
       '<div class="zone-pill"><span class="zone-dot"></span><span>' + esc(z.title) + '</span>' +
@@ -428,7 +459,7 @@ function renderWires() {
     const isHit = activeNodeId && (e.from === activeNodeId || e.to === activeNodeId);
     const op = activeNodeId ? (isHit ? 1 : 0.20) : 0.92;
     const accent = isMindmap ? (c.accent || a.accent || wireMuted) : wireMuted;
-    const stroke = isHit ? wireActive : ((themeOverride === "dark" && isDarkHex(accent)) ? "#94A3B8" : ((themeOverride === "light" && isLightHex(accent)) ? "#475569" : accent));
+    const stroke = isHit ? wireActive : resolveAccentColor(accent);
     const sw = isHit ? 2.6 : (isMindmap && a.root ? 2.3 : 1.85);
     const labelObj = e.label ? {
       text: e.label,
@@ -481,6 +512,26 @@ function renderWires() {
   wiresSvg.innerHTML = svg;
 }
 
+function syncBranchSides() {
+  if (!isMindmap) return;
+  const r = board.nodes.find(x => x.root) || board.nodes[0];
+  if (!r) return;
+  const rcx = r.x + (r.w || 310) / 2;
+  const cs = nodesEl.children || [];
+  board.nodes.forEach((m, i) => {
+    const c = cs[i];
+    if (!c || m.root) return;
+    const l = m.x + (m.w || 302) / 2 < rcx;
+    c.classList.toggle("branch-left", l);
+    const p = m.ports, np = l ? "r" : "l";
+    if (p && p.length === 1 && (p[0] === "l" || p[0] === "r") && p[0] !== np) {
+      p[0] = np;
+      const s = c.querySelector(".port");
+      if (s) s.className = "port port-" + np;
+    }
+  });
+}
+
 function renderNodes() {
   const connected = new Set();
   if (activeNodeId) {
@@ -492,17 +543,21 @@ function renderNodes() {
   }
 
   nodesEl.innerHTML = "";
+  const rootNode = isMindmap ? (board.nodes.find(x => x.root) || board.nodes[0]) : null;
+  const rootCx = rootNode ? (rootNode.x + (rootNode.w || 310) / 2) : 0;
   board.nodes.forEach(n => {
     const a = answers.get(n.id);
     const done = isNodeAnswered(n.id);
     const flagged = done && isNodeFlagged(n, a);
     const isDim = activeNodeId && !connected.has(n.id);
+    const isLeftBranch = isMindmap && !n.root && rootNode && (n.x + (n.w || 302) / 2) < rootCx;
 
     const imgSrc = safeImgSrc(n.image);
     const imgFit = n.imageFit === "cover" ? "cover" : "contain";
     const cls = [
       "node-card",
       n.root ? "is-root" : "",
+      isLeftBranch ? "branch-left" : "",
       imgSrc ? "has-image" : "",
       activeNodeId === n.id ? "active" : "",
       done ? (GRILLING ? (flagged ? "flagged" : "answered") : "has-note") : "",
@@ -516,10 +571,7 @@ function renderNodes() {
     card.style.width = (n.w || 302) + "px";
     card.style.minHeight = (n.h || 98) + "px";
     if (n.accent) {
-      const acc = (themeOverride === "dark" && isDarkHex(n.accent))
-        ? "#94A3B8"
-        : ((themeOverride === "light" && isLightHex(n.accent)) ? "#475569" : n.accent);
-      card.style.setProperty("--card-accent", acc);
+      card.style.setProperty("--card-accent", resolveAccentColor(n.accent));
     }
 
     const portsHtml = (n.ports || []).map(p => '<span class="port port-' + esc(p) + '"></span>').join("");
@@ -658,9 +710,40 @@ function renderDrawer() {
   if (noteInput) {
     noteInput.addEventListener("input", () => setNote(n.id, noteInput.value));
   }
+  const clearCardBtn = document.getElementById("qd-clear-btn");
+  if (clearCardBtn) {
+    clearCardBtn.hidden = !isNodeAnswered(n.id);
+  }
+}
+
+function disarmClearAll() {
+  clearAllArmed = false;
+  if (clearAllTimer) { clearTimeout(clearAllTimer); clearAllTimer = null; }
+}
+
+function countAllAnswered() {
+  if (!HAS_TABS) return (board.nodes || []).filter(n => isNodeAnswered(n.id)).length;
+  let total = 0;
+  pagesState.forEach(p => {
+    const pAns = answersByPage.get(p.id) || new Map();
+    (p.nodes || []).forEach(n => {
+      if (isAnsFilledForPage(p, pAns.get(n.id))) total += 1;
+    });
+  });
+  return total;
+}
+
+function clearCurrentCard() {
+  if (!activeNodeId) return;
+  disarmClearAll();
+  answers.delete(activeNodeId);
+  renderDrawer();
+  renderNodes();
+  updateStatusHUD();
 }
 
 function toggleYN(id, val) {
+  disarmClearAll();
   const a = ensureAns(id);
   a.yn = (a.yn === val) ? null : val;
   renderDrawer();
@@ -669,6 +752,7 @@ function toggleYN(id, val) {
 }
 
 function toggleTick(id, idx, isSingle) {
+  disarmClearAll();
   const a = ensureAns(id);
   if (isSingle) {
     a.ticks = a.ticks.includes(idx) ? [] : [idx];
@@ -684,8 +768,11 @@ function toggleTick(id, idx, isSingle) {
 }
 
 function setNote(id, val) {
+  disarmClearAll();
   const a = ensureAns(id);
   a.note = val;
+  const clearCardBtn = document.getElementById("qd-clear-btn");
+  if (clearCardBtn) clearCardBtn.hidden = !isNodeAnswered(id);
   renderNodes();
   updateStatusHUD();
 }
@@ -743,6 +830,7 @@ function renderTabBar() {
 
 function switchPage(idx) {
   if (!HAS_TABS || idx === currentPageIdx || !pagesState[idx]) return;
+  disarmClearAll();
   camByPage.set(board.id, { x: cam.x, y: cam.y, z: cam.z });
   currentPageIdx = idx;
   board = pagesState[idx];
@@ -763,6 +851,33 @@ function switchPage(idx) {
   }
 }
 
+function updateCopyAndClearUI(copyBtn, reply) {
+  const allCount = countAllAnswered();
+  const tabCount = (board.nodes || []).filter(n => isNodeAnswered(n.id)).length;
+  const copyLabel = HAS_TABS ? (allCount ? ("Copy All (" + allCount + ")") : "Copy All") : "Copy Reply";
+  if (!copyBtn.classList.contains("copied")) copyBtn.textContent = copyLabel;
+  copyBtn.title = HAS_TABS ? "Copies every answered card across all tabs" : "Copies every answered card on this board";
+  copyBtn.disabled = !reply;
+
+  const clearBtn = document.getElementById("clear-btn");
+  if (!clearBtn) return;
+  clearBtn.disabled = allCount === 0;
+  clearBtn.classList.toggle("confirm-all", clearAllArmed);
+  if (clearAllArmed) {
+    clearBtn.textContent = HAS_TABS ? "Clear all?" : "Confirm clear?";
+    clearBtn.title = "Click again to clear every saved answer";
+  } else if (HAS_TABS && tabCount > 0) {
+    clearBtn.textContent = "Clear tab";
+    clearBtn.title = "Clear answers on this tab only";
+  } else if (HAS_TABS && allCount > 0) {
+    clearBtn.textContent = "Clear all";
+    clearBtn.title = "Click twice to clear answers across all tabs";
+  } else {
+    clearBtn.textContent = HAS_TABS ? "Clear tab" : "Clear";
+    clearBtn.title = HAS_TABS ? "Clear answers on this tab only" : "Clear answers on this board";
+  }
+}
+
 function updateStatusHUD() {
   if (HAS_TABS) renderTabBar();
   const hudTc = document.getElementById("hud-tc");
@@ -780,8 +895,8 @@ function updateStatusHUD() {
     hudBc.setAttribute("aria-hidden", String(!hasNotes));
     if (nextBtn) nextBtn.textContent = "Next card \u2192";
     document.getElementById("reply-summary").textContent = reply || "";
-    copyBtn.disabled = !reply;
     copyBtn.classList.toggle("ready-glow", hasNotes);
+    updateCopyAndClearUI(copyBtn, reply);
     return;
   }
 
@@ -815,7 +930,7 @@ function updateStatusHUD() {
   }
 
   document.getElementById("reply-summary").textContent = reply || (isMindmap ? "Tap Start or click any card to read" : "Tap Start or click any card to answer");
-  copyBtn.disabled = !reply;
+  updateCopyAndClearUI(copyBtn, reply);
 }
 
 function buildReply() {
@@ -844,7 +959,7 @@ function copyReply() {
   const ok = () => {
     btn.textContent = "Copied \u2713";
     btn.classList.add("copied");
-    setTimeout(() => { btn.textContent = "Copy Reply"; btn.classList.remove("copied"); }, 1700);
+    setTimeout(() => { btn.classList.remove("copied"); updateStatusHUD(); }, 1700);
   };
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text, ok));
@@ -884,12 +999,28 @@ function closeFallbackBox() {
 }
 
 function clearAnswers() {
-  if (HAS_TABS) {
-    answersByPage.forEach((_, pid) => { answersByPage.set(pid, new Map()); });
+  const tabCount = (board.nodes || []).filter(n => isNodeAnswered(n.id)).length;
+  const allCount = countAllAnswered();
+  if (allCount === 0) return;
+
+  if (HAS_TABS && tabCount > 0) {
+    disarmClearAll();
     answers = new Map();
     answersByPage.set(board.id, answers);
+  } else if (!clearAllArmed) {
+    clearAllArmed = true;
+    clearAllTimer = setTimeout(() => { disarmClearAll(); updateStatusHUD(); }, 4000);
+    updateStatusHUD();
+    return;
   } else {
-    answers.clear();
+    disarmClearAll();
+    if (HAS_TABS) {
+      answersByPage.forEach((_, pid) => { answersByPage.set(pid, new Map()); });
+      answers = new Map();
+      answersByPage.set(board.id, answers);
+    } else {
+      answers.clear();
+    }
   }
   renderNodes();
   if (activeNodeId) renderDrawer();

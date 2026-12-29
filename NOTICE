@@ -20,11 +20,13 @@ Third-Party Open-Source Credits and Inspirations
    Website: https://fonts.google.com/icons
    Users may point setup_profile.py --icons-dir at a local folder of Material Symbols SVGs.
 
-3. Inter typeface (referenced by CSS font stack when installed locally, not bundled)
-   Designer: Rasmus Andersson
-   Licence: SIL Open Font License 1.1
-   Website: https://rsms.me/inter/
-   Falls back automatically to system sans-serif fonts when Inter is not installed.
+3. Optional local system typefaces (referenced by CSS font stack when installed locally, never bundled or fetched)
+   - Space Grotesk (Florian Karsten, SIL Open Font License 1.1, https://github.com/floriankarsten/space-grotesk)
+   - Jost (Owen Earl / indestructible type*, SIL Open Font License 1.1, https://indestructibletype.com/Jost.html)
+   - IBM Plex Sans & IBM Plex Mono (IBM, SIL Open Font License 1.1, https://github.com/IBM/plex)
+   - Inter (Rasmus Andersson, SIL Open Font License 1.1, https://rsms.me/inter/)
+   - JetBrains Mono (JetBrains, SIL Open Font License 1.1, https://www.jetbrains.com/lp/mono/)
+   Falls back automatically to native system sans-serif and monospace fonts with zero network fetches.
 
 4. Design and UX inspirations (no third-party source code copied)
    - tldraw (https://www.tldraw.com) - calm infinite canvas feel and clear floating controls.
