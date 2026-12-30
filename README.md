@@ -5,7 +5,7 @@
 ![Cross-Agent Skill](https://img.shields.io/badge/works%20with-Claude%20%7C%20Hermes%20%7C%20Codex%20%7C%20Cursor-2F5597)
 ![MIT Licence](https://img.shields.io/badge/licence-MIT-4B5362)
 
-Turn a small JSON file into one lean offline HTML board. Click cards, read big ideas without scrolling through walls of text, and copy one neat reply back to your agent.
+Turn a small JSON file into one lean offline HTML board. Click cards, read big ideas without scrolling through walls of text, and either copy one neat reply or click `Submit` to send answers straight back to your local agent.
 
 ## Why I built this
 
@@ -19,7 +19,7 @@ I built `visual-board-skill` so an agent can hand you one clean clickable canvas
 | --- | --- | --- |
 | ![Desktop grilling flow](screenshots/desktop-grilling.png) | ![Multi-phase tabs and mind map](screenshots/desktop-phases.png) | <img src="screenshots/mobile-grilling.png" alt="Mobile grilling flow" width="260" /> |
 
-Left: `examples/simple-grilling.json` in `swiss-clean` mode with the side drawer open (`~64 KB` rendered HTML, including the live light/dark flip). Centre: `examples/product-launch.json` showing three Chrome-style phase tabs, a calm explain mind map, and an embedded PNG card illustration. Right: the same 4-card board at phone width (`412x915`) with card `01` zoomed cleanly above the open bottom-sheet drawer.
+Left: `examples/simple-grilling.json` in `swiss-clean` mode with the side drawer open (`~67 KB` rendered HTML, including the live light/dark flip and localhost `Submit` support). Centre: `examples/product-launch.json` showing three Chrome-style phase tabs, a calm explain mind map, and an embedded PNG card illustration. Right: the same 4-card board at phone width (`412x915`) with card `01` zoomed cleanly above the open bottom-sheet drawer.
 
 ## Quickstart (60 seconds)
 
@@ -42,7 +42,13 @@ python3 -I scripts/setup_profile.py --preset swiss-clean --structure concise
 python3 -I scripts/render_board.py examples/simple-grilling.json out/cabin.html
 ```
 
-Open `out/cabin.html` in any browser.
+Open `out/cabin.html` directly in any browser for offline `Copy Reply`, or serve it on localhost for one-click `Submit`:
+
+```bash
+python3 -I scripts/serve_board.py out/cabin.html --minutes 30
+```
+
+When opened over `http://127.0.0.1:<port>/cabin.html`, a **Submit** button appears beside **Copy Reply**. Clicking **Submit** saves `out/cabin.answers.json` (`0600`), prints `SUBMITTED_ANSWERS: ...` to stdout, and stops the server automatically so local agents wake up with your choices.
 
 ### First-run personal setup
 
@@ -63,7 +69,8 @@ Run `python3 -I scripts/setup_profile.py --show` at any time to check your saved
 - **Card images.** Add `"image"` to any card to embed PNG, JPEG, WebP, or GIF visuals (`contain` or `cover` framing) straight into the HTML as base64 data URIs so the file stays portable offline.
 - **Live light/dark flip.** Click the moon or sun icon in the bottom-left zoom bar to switch any board between its native palette and WCAG-AA dark or light mode in real time. Custom brand accents, contrast-checked foregrounds, and explicit zone colours stay intact on flip, and theme choice is saved per board in browser `localStorage`.
 - **Phone, tablet, and desktop layouts.** Touch pinch-to-zoom, pan, drag-to-arrange cards, keyboard arrows, Escape to close, `?open=<id>` / `?page=<id>` deep links, and a mobile bottom sheet drawer all work out of the box.
-- **Zero template edits.** Agents only write small JSON specs. `templates/board.html`, `templates/board.css`, and `templates/board.js` stay untouched, and un-imaged boards stay around 64 KB.
+- **One-click localhost Submit.** Run `scripts/serve_board.py` to serve a single board strictly on `127.0.0.1` (`::1` supported too) with an OS-picked free port and auto-stop timer. Over `http://`, **Submit** becomes the primary button beside a secondary **Copy Reply**, posts answers to `POST /submit`, writes `<board>.answers.json` (`0600`), prints `SUBMITTED_ANSWERS:` to stdout, and shuts down cleanly so local CLI agents resume without copy-paste. Offline `file://` files keep **Copy Reply** only.
+- **Zero template edits.** Agents only write small JSON specs. `templates/board.html`, `templates/board.css`, and `templates/board.js` stay untouched, and un-imaged boards stay under 68 KB.
 
 ## Security and self-check
 
@@ -73,7 +80,7 @@ Run the built-in Python stdlib self-check (works under `python3 -I`):
 python3 -I test_visual_board.py
 ```
 
-It runs in-process (zero subprocess calls) and tests `setup_profile.py` presets, deleted saved icon directories, and hex validation, both example JSON files, single-page explain versus grilling auto-detection and top-level `grilling` inheritance, all four theme presets plus mixed light/dark custom polarities, numeric and CSS colour XSS rejections, reserved ID and wrong-type rejections, custom SVG `viewBox` and symlink fences, `</script>` and marker-in-title escaping, SSRF/path-traversal/non-image rejections, DNS IP pinning on redirects, and a repo-wide private leak scan. It prints `VISUAL_BOARD_SELF_CHECK_OK` and exits `0`. Run `node --check` separately against the rendered `<script>` body when `node` is installed.
+It runs in-process (zero subprocess calls) and tests `setup_profile.py` presets, deleted saved icon directories, and hex validation, both example JSON files, single-page explain versus grilling auto-detection and top-level `grilling` inheritance, all four theme presets plus mixed light/dark custom polarities, numeric and CSS colour XSS rejections, reserved ID and wrong-type rejections, custom SVG `viewBox` and symlink fences, `</script>` and marker-in-title escaping, SSRF/path-traversal/non-image rejections, DNS IP pinning on redirects, localhost `serve_board.py` loopback/Host/Origin/CSRF/size/409/symlink/timeout guards, and a repo-wide private leak scan. It prints `VISUAL_BOARD_SELF_CHECK_OK` and exits `0`. Run `node --check` separately against the rendered `<script>` body when `node` is installed.
 
 Built-in renderer guards:
 
@@ -83,10 +90,11 @@ Built-in renderer guards:
 - Remote image fetching allows public `https://` URLs only, pins the validated IP per hop to prevent DNS rebinding TOCTOU, and rejects credentials, `localhost`, `.local`, `.internal`, private or loopback IPs, and link-local addresses before download and on redirects. Pass `--no-fetch-images` for strictly offline renders.
 - Custom `.svg` icons stay fenced inside the configured icon directory (blocking escaping symlinks), keep safe geometric tags and attributes only with validated `viewBox` values, and reject `<!DOCTYPE` and `<!ENTITY`.
 - Coordinates (`x`, `y`, `w`, `h`) must be finite numbers, CSS colours pass an allowlist pattern, reserved IDs (`__proto__`, `prototype`, `constructor`) are blocked, viewer state uses `Map`, and embedded JSON escapes `</` as `<\/`.
+- `scripts/serve_board.py` binds loopback only (`127.0.0.1` or `::1`), serves only the single target `.html` file with strict CSP (`frame-ancestors 'none'`) and `X-Frame-Options: DENY`, enforces exact `Host`, `Origin`, `Sec-Fetch-Site`, `Content-Type: application/json`, single `Content-Length`, and `256 KB` body caps on `POST /submit`, refuses symlinks, writes `<board>.answers.json` atomically (`0600`), and exits after one submission or timeout.
 
 ### Static scan status
 
-I ran NVIDIA `SkillSpector v2.12.0` (`skillspector scan --no-llm`) against a staged copy of this repository on 2026-12-29 after splitting the viewer templates, removing subprocess calls and raw sensitive literals from `test_visual_board.py`, declaring `allowed-tools` in `SKILL.md`, and replacing backtick template literals in `templates/board.js`. It reported **`0/100` (`LOW`)** with **0 security issues detected** and **`100.0%` coverage** (`115/115` inspectable files fully inspected, `0` partially inspected, `0` uninspected, and `0` `static_parse_limit` exceptions).
+I ran NVIDIA `SkillSpector v2.12.0` (`skillspector scan --no-llm`) against a staged copy of `v1.1.0` on 2026-12-30 after adding `scripts/serve_board.py` (zero `subprocess` imports, loopback-only bind) and `CHANGELOG.md`. It reported **`0/100` (`LOW`)** with **0 security issues detected** and **`100.0%` coverage** (`117/117` inspectable files fully inspected, `0` partially inspected, `0` uninspected, and `0` `static_parse_limit` exceptions).
 
 ## Credits and open-source attributions
 
@@ -109,7 +117,9 @@ Yes. Re-run `python3 -I scripts/setup_profile.py --preset midnight-studio` or pa
 The renderer skips URLs that fail DNS, return a non-image MIME type, exceed 1.5 MB, or run with `--no-fetch-images`. Check stderr warnings for the reason.
 
 **Does this store my answers on a server?**
-No. Answers live in browser memory while the tab is open. Click `Copy Reply` to send them back to your agent.
+No remote server is involved. Offline `file://` boards keep answers only in browser memory until you click `Copy Reply`. When you opt into `scripts/serve_board.py`, answers stay strictly on your own machine (`127.0.0.1`), save to a local `0600` JSON file (unless `--no-save` is set), and print to stdout before the server exits.
+
+See [CHANGELOG.md](CHANGELOG.md) for full release notes across versions.
 
 ## Licence and credit
 

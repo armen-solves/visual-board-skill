@@ -420,7 +420,7 @@
   .reply-summary {
     font-size: 12px; font-weight: 500; color: var(--ink-soft);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    max-width: 390px; user-select: text;
+    max-width: 390px; min-width: 0; user-select: text;
   }
   .copy-btn {
     border: 0;
@@ -433,6 +433,12 @@
   .copy-btn:active { transform: scale(0.97); }
   .copy-btn.ready-glow, .copy-btn.copied { background: var(--done); color: var(--done-fg, #FFFFFF); }
   .copy-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+  body.http-submit #copy-btn { background: var(--surface-alt); color: var(--ink); border: 1px solid var(--border-input); }
+  body.http-submit #copy-btn:hover:not(:disabled) { background: var(--surface-hover); }
+  body.http-submit #copy-btn.copied { background: var(--done); color: var(--done-fg, #FFFFFF); border-color: var(--done); }
+  .submit-btn { background: var(--signal); color: var(--signal-fg, #FFFFFF); }
+  .submit-btn.ready-glow, .submit-btn.copied { background: var(--done); color: var(--done-fg, #FFFFFF); }
+  .submit-btn.copied:disabled { opacity: 1; }
   .clear-mini {
     border: 0; background: transparent; color: var(--ink-muted);
     font-family: var(--font); font-size: 11.5px; font-weight: 600;
@@ -587,10 +593,18 @@
     border: 1px solid var(--border-input); border-radius: 8px; padding: 8px; resize: none;
   }
 
+  @media (max-width: 1200px) and (min-width: 1025px) {
+    .hud-bc { left: auto; right: 16px; transform: none; max-width: min(620px, calc(100vw - 280px)); }
+    body.explain-mode .hud-bc { transform: translateY(18px); }
+    body.explain-mode .hud-bc.has-notes { transform: translateY(0); }
+  }
+
   @media (max-width: 1024px) and (min-width: 641px) {
     .hud-tl { max-width: calc(100vw - 310px); }
     .hud-tc { left: auto; right: 16px; transform: none; }
     .hud-bc { left: auto; right: 16px; transform: none; max-width: calc(100vw - 295px); }
+    body.http-submit .hud-bc { gap: 7px; padding: 6px 6px 6px 12px; }
+    body.http-submit .copy-btn { padding: 8px 11px; font-size: 12px; }
     body.explain-mode .hud-bc { transform: translateY(18px); }
     body.explain-mode .hud-bc.has-notes { transform: translateY(0); }
     .q-drawer { width: 348px; }
@@ -619,6 +633,9 @@
     .reply-summary { max-width: none; flex: 1; font-size: 11.5px; }
     .copy-btn { padding: 11px 14px; font-size: 13px; }
     .clear-mini { padding: 10px 8px; }
+    body.http-submit .hud-bc { gap: 6px; padding: 6px 6px 6px 10px; }
+    body.http-submit .clear-mini { padding: 8px 5px; font-size: 11px; }
+    body.http-submit .copy-btn { padding: 9px 10px; font-size: 12px; }
     .q-drawer {
       left: 8px; right: 8px; top: auto; bottom: 68px;
       width: auto; max-width: none; max-height: 70dvh;

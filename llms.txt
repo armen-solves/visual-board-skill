@@ -12,9 +12,11 @@ Dependencies: Python 3 standard library only (safe under `python3 -I`). Zero run
 - `SKILL.md`: Agent instructions, first-run 3-question profile setup, and minimal JSON example.
 - `scripts/setup_profile.py`: Creates or shows local `config.json` (`swiss-clean`, `warm-editorial`, `midnight-studio`, `nordic-mint`, custom `#RRGGBB` `accent`/`surface`/`bg`, `structure` `concise`|`detailed`, optional `--icons-dir`).
 - `scripts/render_board.py`: Validates JSON, enforces image/path-traversal/DNS-pinning/SSRF/XSS/SVG/reserved-ID guards, auto-lays out `flow` and `mindmap` boards, and writes one offline HTML file. Flags: `--config`, `--template`, `--icons-dir`, `--fetch-images`, `--no-fetch-images`, `--allow-external-images`.
-- `templates/board.html`, `templates/board.css`, `templates/board.js`: Split responsive viewer shell, styles, and script with drag, pan, pinch-zoom, phase tabs, side/bottom drawer, live light/dark flip, `?page=`/`?open=` deep links, `Map`-backed state, and Copy Reply bar.
+- `scripts/serve_board.py`: Optional zero-dependency loopback server (`127.0.0.1` or `::1`, auto free port) that serves one board HTML file, handles one same-origin `POST /submit`, writes `<board>.answers.json` (`0600`), prints `SUBMITTED_ANSWERS:` to stdout, and exits automatically.
+- `templates/board.html`, `templates/board.css`, `templates/board.js`: Split responsive viewer shell, styles, and script with drag, pan, pinch-zoom, phase tabs, side/bottom drawer, live light/dark flip, `?page=`/`?open=` deep links, `Map`-backed state, Copy Reply bar, and `http://`-only Submit button.
+- `CHANGELOG.md`: Release history listing new features and bug fixes for every version.
 - `references/schema.md`: Full JSON schema, CLI flags, security limits, icon aliases, and all 99 bundled Lucide icon names.
-- `examples/simple-grilling.json`: Single-page 4-card grilling flow ("Weekend Cabin Trip"). Renders to ~64 KB HTML.
+- `examples/simple-grilling.json`: Single-page 4-card grilling flow ("Weekend Cabin Trip"). Renders to ~67 KB HTML.
 - `examples/product-launch.json`: 3-tab board ("Launch a Neighbourhood Coffee Cart") mixing explain mind map, grilling flow, and opening-day flow with 3 embedded PNG assets.
 - `test_visual_board.py`: Stdlib self-check suite (`python3 -I test_visual_board.py` prints `VISUAL_BOARD_SELF_CHECK_OK`).
 - `NOTICE`: Creator credit plus Lucide, Material Symbols, optional local font stack (Space Grotesk, Jost, IBM Plex Sans & Mono, Inter, JetBrains Mono), and design inspirations.
@@ -24,4 +26,5 @@ Dependencies: Python 3 standard library only (safe under `python3 -I`). Zero run
 
 - Allows PNG, JPEG, WebP, and GIF images only (magic-byte verified, 1.5 MB max). Fences local `node.image` paths inside the spec directory unless `--allow-external-images` is passed. Blocks SVG/HTML data URIs, non-HTTPS URLs, credentials in URLs, localhost/internal hosts, and non-public IPs with DNS IP pinning across redirects.
 - Rejects non-finite coordinates, unsafe CSS colours, wrong JSON types, and reserved IDs (`__proto__`, `prototype`, `constructor`), fences custom SVG icon symlinks, validates `viewBox`, escapes `</` as `<\/`, uses `Map`-backed viewer state, and injects data markers before `<title>`.
-- `SkillSpector v2.12.0 --no-llm` scan (2026-12-29): `0/100` (`LOW`), 0 security issues detected, `100.0%` coverage (`115/115` inspectable files fully inspected, 0 partially inspected, 0 `static_parse_limit` exceptions).
+- `scripts/serve_board.py` accepts loopback connections only, checks exact `Host`, `Origin`, `Sec-Fetch-Site`, `Content-Type`, single `Content-Length`, and `256 KB` body cap on `POST /submit`, sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`, refuses symlinks, writes `0600` JSON atomically, and enforces single-submit `409 Conflict`.
+- `SkillSpector v2.12.0 --no-llm` scan (2026-12-30): `0/100` (`LOW`), 0 security issues detected, `100.0%` coverage (`117/117` inspectable files fully inspected, 0 partially inspected, 0 `static_parse_limit` exceptions).

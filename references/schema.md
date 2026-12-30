@@ -1,6 +1,6 @@
 # Visual board schema reference
 
-This reference matches `scripts/setup_profile.py` and `scripts/render_board.py`. It lists every supported field, preset, icon rule, and safety check.
+This reference matches `scripts/setup_profile.py`, `scripts/render_board.py`, and `scripts/serve_board.py`. It lists every supported field, preset, icon rule, and safety check.
 
 ## Profile configuration (`config.json`)
 
@@ -54,6 +54,28 @@ python3 -I scripts/render_board.py spec.json board.html
 | `--fetch-images` | enabled | Download and inline safe public `https://` card images. |
 | `--no-fetch-images` | off | Skip remote `https://` fetches for strictly offline builds. |
 | `--allow-external-images` | off | Allow local `node.image` paths outside the spec file's directory. |
+
+## Localhost Submit server (`scripts/serve_board.py`)
+
+```bash
+python3 -I scripts/serve_board.py path/to/board.html --minutes 30
+```
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--host IP` | `127.0.0.1` | Loopback address only (`127.0.0.1`, `::1`, or `localhost`). Non-loopback binds are rejected. |
+| `--port N` | `0` | Port to bind (`0` lets the OS pick a free port, or pass `1024`-`65535`). |
+| `--minutes M` | `30` | Auto-stop timeout (`0 < M <= 240`). Exits with code `124` on timeout and `130` on signal (`SIGTERM`/`SIGINT`). |
+| `--answers-out PATH` | `<board>.answers.json` | Output path for the saved JSON record (written atomically with mode `0600` on POSIX). |
+| `--no-save` | off | Print submitted answers to stdout without writing an answers JSON file. |
+| `--url-file PATH` | none | Write the live `http://127.0.0.1:<port>/<board>.html` URL while running and unlink on exit. |
+
+`POST /submit` contract (the **Submit** button is hidden on `file://` and shown only when `location.protocol === "http:"`):
+
+- Accepts loopback clients only, validates a single `Host` against the exact bound host and port, requires a single same-origin `Origin` (no query or fragment), requires a single `Sec-Fetch-Site: same-origin` and single matching `Referer` when present, blocks `OPTIONS` CORS preflights, rejects any `Transfer-Encoding` header and duplicate `Content-Type` or `Content-Length`, and requires `Content-Type: application/json` (`256 KB` max body, `200,000`-char max `answers`).
+- Accepts `{ "board": "<title>", "path": "<location.pathname>", "answers": "<reply text>" }` where required `path` must match the served board file (no scheme, query, or fragment).
+- Saves `{ "board", "board_file", "submitted_utc", "answers" }` atomically (`0600`, symlinks refused), prints `SUBMITTED_FILE:` and `SUBMITTED_ANSWERS:` (control characters stripped) to stdout, replies `200 OK` JSON (`{ "ok": true, "status": "submitted", "saved", "message" }`), and exits `0`. Duplicate submissions return `409 Conflict`.
+- Keeps **Copy Reply** available on offline `file://` boards and as a fallback if sending fails or times out.
 
 ## Top-level board JSON
 

@@ -851,6 +851,9 @@ function switchPage(idx) {
   }
 }
 
+const IS_HTTP = typeof location === "object" && location.protocol === "http:";
+let submitState = 0, sentNotice = "";
+
 function updateCopyAndClearUI(copyBtn, reply) {
   const allCount = countAllAnswered();
   const tabCount = (board.nodes || []).filter(n => isNodeAnswered(n.id)).length;
@@ -858,6 +861,16 @@ function updateCopyAndClearUI(copyBtn, reply) {
   if (!copyBtn.classList.contains("copied")) copyBtn.textContent = copyLabel;
   copyBtn.title = HAS_TABS ? "Copies every answered card across all tabs" : "Copies every answered card on this board";
   copyBtn.disabled = !reply;
+
+  const sb = document.getElementById("submit-btn");
+  if (sb && IS_HTTP) {
+    document.body.classList.add("http-submit");
+    sb.hidden = false;
+    if (!reply && submitState === 3) submitState = 0;
+    sb.disabled = submitState === 1 || submitState === 2 || !reply;
+    sb.classList.toggle("ready-glow", copyBtn.classList.contains("ready-glow"));
+    if (submitState === 0 || submitState === 3) sb.textContent = submitState === 3 ? "Retry" : "Submit";
+  }
 
   const clearBtn = document.getElementById("clear-btn");
   if (!clearBtn) return;
@@ -894,7 +907,7 @@ function updateStatusHUD() {
     hudBc.classList.toggle("has-notes", hasNotes);
     hudBc.setAttribute("aria-hidden", String(!hasNotes));
     if (nextBtn) nextBtn.textContent = "Next card \u2192";
-    document.getElementById("reply-summary").textContent = reply || "";
+    document.getElementById("reply-summary").textContent = (submitState === 2 && sentNotice) ? sentNotice : (reply || "");
     copyBtn.classList.toggle("ready-glow", hasNotes);
     updateCopyAndClearUI(copyBtn, reply);
     return;
@@ -929,7 +942,9 @@ function updateStatusHUD() {
     copyBtn.classList.add("ready-glow");
   }
 
-  document.getElementById("reply-summary").textContent = reply || (isMindmap ? "Tap Start or click any card to read" : "Tap Start or click any card to answer");
+  document.getElementById("reply-summary").textContent = (submitState === 2 && sentNotice)
+    ? sentNotice
+    : (reply || (isMindmap ? "Tap Start or click any card to read" : "Tap Start or click any card to answer"));
   updateCopyAndClearUI(copyBtn, reply);
 }
 
@@ -950,6 +965,36 @@ function buildReply() {
     parts.push(n.id + " (" + n.title + "): " + formatNodeAnswer(n, answers.get(n.id)));
   });
   return parts.length ? ("[" + (board.title || board.name) + "] " + parts.join(" | ")) : "";
+}
+
+function submitReply() {
+  const text = buildReply(), sb = document.getElementById("submit-btn"), sum = document.getElementById("reply-summary");
+  if (!IS_HTTP || !sb || !text || submitState === 1 || submitState === 2) return;
+  submitState = 1; sb.disabled = true; sb.textContent = "Sending...";
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const tmr = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+  const fail = (msg) => {
+    if (tmr) clearTimeout(tmr);
+    submitState = 3; sb.textContent = "Retry"; sb.disabled = !buildReply();
+    if (sum) sum.textContent = msg || "Send failed. Use Copy Reply.";
+  };
+  const opts = {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ board: INITIAL_BOARD.title || INITIAL_BOARD.name || "", path: location.pathname, answers: text })
+  };
+  if (ctrl) opts.signal = ctrl.signal;
+  fetch("/submit", opts).then(r => r.json().then(d => {
+    if (tmr) clearTimeout(tmr);
+    if (!r.ok || !d || !d.ok) {
+      const e = (d && typeof d.error === "string") ? d.error.trim().slice(0, 120) : "";
+      return fail(e ? (e.indexOf("Copy Reply") !== -1 ? e : (e + " Use Copy Reply.")) : "");
+    }
+    submitState = 2; sb.classList.add("copied"); sb.textContent = "Sent \u2713";
+    const m = typeof d.message === "string" ? d.message.trim().slice(0, 120) : "";
+    sentNotice = m || ((d.wake === "started" || d.status === "submitted" ? "Sent to agent." : "Saved.") + " You can close this page.");
+    if (sum) sum.textContent = sentNotice;
+  })).catch(() => fail(""));
 }
 
 function copyReply() {

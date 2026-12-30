@@ -12,13 +12,19 @@ sys.dont_write_bytecode = True
 
 import base64
 from contextlib import redirect_stderr, redirect_stdout
+import http.client
 import io
 import json
 import os
 from pathlib import Path
 import re
+import socket
+import stat
 import tempfile
+import threading
+import time
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 SCRIPTS_DIR = ROOT / "scripts"
@@ -26,6 +32,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import render_board  # noqa: E402
+import serve_board  # noqa: E402
 import setup_profile  # noqa: E402
 
 EX_SIMPLE = ROOT / "examples" / "simple-grilling.json"
@@ -176,7 +183,7 @@ def test_examples_and_viewport_and_controls(tmp: Path) -> None:
     assert "fallback:" not in stdout_s, f"Unexpected fallback icon in simple-grilling: {stdout_s}"
     simple_html = out_simple.read_text(encoding="utf-8")
     size_kb = out_simple.stat().st_size / 1024.0
-    assert size_kb < 64.0, f"simple-grilling.html unexpectedly large: {size_kb:.1f} KB"
+    assert size_kb < 68.0, f"simple-grilling.html unexpectedly large: {size_kb:.1f} KB"
 
     # Viewport allows pinch-zoom (M6), and reset/resize/theme toggle hooks exist (M7 + toggle).
     assert "user-scalable=no" not in simple_html
@@ -758,6 +765,649 @@ def test_v101_theme_mirror_tablet_and_controls(tmp: Path) -> None:
     assert "p[0]=np" in script or "p[0] = np" in script, "syncBranchSides must update single horizontal port in node.ports"
 
 
+def _raw_http_request(host: str, port: int, raw_req: bytes) -> tuple[int, dict[str, str], bytes]:
+    with socket.create_connection((host, port), timeout=5.0) as sock:
+        sock.sendall(raw_req)
+        chunks = []
+        while True:
+            part = sock.recv(65536)
+            if not part:
+                break
+            chunks.append(part)
+    data = b"".join(chunks)
+    head, _, body = data.partition(b"\r\n\r\n")
+    lines = head.decode("iso-8859-1", errors="replace").split("\r\n")
+    status = int(lines[0].split(" ", 2)[1])
+    hdrs: dict[str, str] = {}
+    for ln in lines[1:]:
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            hdrs[k.strip().lower()] = v.strip()
+    return status, hdrs, body
+
+
+def test_v110_serve_board_and_submit(tmp: Path) -> None:
+    no_cfg = tmp / "no-cfg.json"
+    board_path = tmp / "cabin.html"
+    assert_ok(
+        call_main(render_board, "render_board.py", str(EX_SIMPLE), str(board_path), "--config", str(no_cfg), "--no-fetch-images"),
+        "render board for serve_board test",
+    )
+    html_text = board_path.read_text(encoding="utf-8")
+    script_text = extract_script_body(html_text)
+
+    # Template checks: generic Submit button, responsive http-submit CSS, no backticks, no hardcoded agent name.
+    assert 'id="submit-btn"' in html_text and "submitReply()" in html_text
+    assert "body.http-submit" in html_text
+    assert "`" not in script_text, "Backtick template literal found in rendered script"
+    assert "Sent to Hermes" not in html_text, "Hardcoded agent name leaked into public template"
+    assert "Sent to agent." in script_text
+    # RED-8: 1025px-1200px bottom bar avoids overlap with .hud-bl and stays under 68 KB.
+    style_text = re.search(r"<style>(.*?)</style>", html_text, flags=re.S).group(1)
+    assert (
+        "@media (max-width:1200px) and (min-width:1025px)" in style_text
+        or "@media (max-width: 1200px) and (min-width: 1025px)" in style_text
+    ), "Missing 1025px-1200px media query"
+    assert (
+        "max-width:min(620px,calc(100vw - 280px))" in style_text
+        or "max-width: min(620px, calc(100vw - 280px))" in style_text
+    ), "Missing 1025px-1200px .hud-bc max-width"
+    assert (
+        "body.explain-mode .hud-bc{transform:translateY(18px)}" in style_text
+        or "body.explain-mode .hud-bc { transform: translateY(18px); }" in style_text
+    ), "Missing 1025px-1200px explain-mode transform override"
+    assert board_path.stat().st_size / 1024.0 < 68.0, board_path.stat().st_size
+
+    # Host & path validation checks.
+    assert serve_board.normalize_bind_host("127.0.0.1") == ("127.0.0.1", socket.AF_INET)
+    assert serve_board.normalize_bind_host("localhost") == ("127.0.0.1", socket.AF_INET)
+    assert serve_board.normalize_bind_host("::1") == ("::1", socket.AF_INET6)
+    for bad_host in ("0.0.0.0", "192." + "168.1.1", "8.8.8.8", "example.com"):
+        try:
+            serve_board.normalize_bind_host(bad_host)
+            raise AssertionError(f"Expected reject for host {bad_host}")
+        except ValueError:
+            pass
+
+    sym_board = tmp / "link.html"
+    sym_board.symlink_to(board_path)
+    for bad_board in (sym_board, tmp / "missing.html", tmp, tmp / "plain.txt"):
+        if bad_board.name == "plain.txt":
+            bad_board.write_text("hi", encoding="utf-8")
+        try:
+            serve_board.validate_board_file(bad_board)
+            raise AssertionError(f"Expected reject for board {bad_board}")
+        except (ValueError, FileNotFoundError):
+            pass
+
+    sym_ans = tmp / "sym.answers.json"
+    sym_ans.symlink_to(tmp / "target.json")
+    try:
+        serve_board.validate_output_file(sym_ans)
+        raise AssertionError("Expected reject for symlink answers output")
+    except ValueError:
+        pass
+
+    # Live loopback server security + submit + 409 double-submit checks.
+    srv, url = serve_board.create_server(board_path, shutdown_delay=0.35)
+    parsed = urlsplit(url)
+    host, port = parsed.hostname, parsed.port
+    assert host == "127.0.0.1" and port and parsed.path == "/cabin.html", url
+    host_hdr = f"{host}:{port}"
+    origin_hdr = f"http://{host_hdr}"
+    out_buf = io.StringIO()
+    srv_thread = threading.Thread(target=lambda: _run_with_stdout(srv, out_buf), daemon=True)
+    srv_thread.start()
+    try:
+        # GET board succeeds with strict headers.
+        conn = http.client.HTTPConnection(host, port, timeout=5)
+        conn.request("GET", "/cabin.html", headers={"Host": host_hdr})
+        r = conn.getresponse()
+        body = r.read()
+        assert r.status == 200 and body == board_path.read_bytes()
+        csp = r.getheader("Content-Security-Policy") or ""
+        assert "connect-src 'self'" in csp and "frame-ancestors 'none'" in csp, csp
+        assert r.getheader("X-Frame-Options") == "DENY"
+        assert r.getheader("X-Content-Type-Options") == "nosniff"
+        conn.close()
+
+        # HEAD succeeds with empty body.
+        conn = http.client.HTTPConnection(host, port, timeout=5)
+        conn.request("HEAD", "/cabin.html", headers={"Host": host_hdr})
+        r = conn.getresponse()
+        assert r.status == 200 and r.read() == b""
+        conn.close()
+
+        # Unknown, traversal, and malformed paths return 404; bad, duplicate, or HTTP/0.9 Host returns 403.
+        for bad_p in (
+            "/",
+            "/other.html",
+            "/../cabin.html",
+            "/%2e%2e/cabin.html",
+            "///cabin.html",
+            "http://evil.com/cabin.html",
+            "http://[::1/cabin.html",
+            "http://a]b/cabin.html",
+        ):
+            st, _, _ = _raw_http_request(host, port, f"GET {bad_p} HTTP/1.1\r\nHost: {host_hdr}\r\n\r\n".encode())
+            assert st == 404, (bad_p, st)
+
+        # RED2-1: HTTP/0.9 GET has plain dict headers; must return HTTP/1.0 403, not AttributeError.
+        st, _, body_09 = _raw_http_request(host, port, b"GET /cabin.html\r\n\r\n")
+        assert st == 403 and b"Host not allowed." in body_09, (st, body_09)
+
+        # RED-7: query params allowed on board GET (?page= and ?open=), encoded special chars match.
+        st, _, _ = _raw_http_request(host, port, f"GET /cabin.html?page=p2&open=01 HTTP/1.1\r\nHost: {host_hdr}\r\n\r\n".encode())
+        assert st == 200, st
+        assert serve_board.match_served_path("/a%23b%3Fc.html", "a#b?c.html") is True
+
+        st, _, _ = _raw_http_request(host, port, f"GET /cabin.html HTTP/1.1\r\nHost: evil.example:{port}\r\n\r\n".encode())
+        assert st == 403, st
+        st, _, _ = _raw_http_request(host, port, f"GET /cabin.html HTTP/1.1\r\nHost: {host_hdr}\r\nHost: evil.com\r\n\r\n".encode())
+        assert st == 403, st
+
+        # Disallowed methods and query or triple-slash on POST /submit return 405 with zero CORS headers.
+        for meth, pth in (("OPTIONS", "/submit"), ("PUT", "/submit"), ("DELETE", "/submit"), ("POST", "/other"), ("POST", "/submit?x=1"), ("POST", "///submit")):
+            st, hdrs, _ = _raw_http_request(host, port, f"{meth} {pth} HTTP/1.1\r\nHost: {host_hdr}\r\n\r\n".encode())
+            assert st == 405 and "access-control-allow-origin" not in hdrs, (meth, pth, st, hdrs)
+
+        valid_payload = json.dumps({"board": "Cabin", "path": "/cabin.html", "answers": "[Cabin] 01 (Drive): Yes\x1b[31m"}).encode()
+
+        def _post(hdr_lines: str, body_bytes: bytes = valid_payload) -> bytes:
+            return (
+                f"POST /submit HTTP/1.1\r\n{hdr_lines}Content-Length: {len(body_bytes)}\r\n\r\n"
+            ).encode() + body_bytes
+
+        # CSRF / header / body / RED-2 duplicate & empty-first / RED-7 path & Origin / RED-1 surrogate rejections.
+        bad_posts = [
+            ("bad host", _post(f"Host: evil.example:{port}\r\nOrigin: http://evil.example:{port}\r\nContent-Type: application/json\r\n"), 403),
+            ("dup host", _post(f"Host: {host_hdr}\r\nHost: evil.com\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n"), 403),
+            ("missing origin", _post(f"Host: {host_hdr}\r\nContent-Type: application/json\r\n"), 403),
+            ("bad origin", _post(f"Host: {host_hdr}\r\nOrigin: http://evil.example\r\nContent-Type: application/json\r\n"), 403),
+            ("dup origin", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nOrigin: http://evil.com\r\nContent-Type: application/json\r\n"), 403),
+            ("origin query", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}?foo=bar\r\nContent-Type: application/json\r\n"), 403),
+            ("origin frag", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}#frag\r\nContent-Type: application/json\r\n"), 403),
+            ("origin trailing q", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}?\r\nContent-Type: application/json\r\n"), 403),
+            ("origin trailing hash", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}#\r\nContent-Type: application/json\r\n"), 403),
+            ("cross-site sfs", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\n"), 403),
+            ("empty-first sfs", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nSec-Fetch-Site: \r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\n"), 403),
+            ("single empty sfs", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nSec-Fetch-Site: \r\nContent-Type: application/json\r\n"), 403),
+            ("bad referer", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nReferer: http://evil.example/x\r\nContent-Type: application/json\r\n"), 403),
+            ("dup referer", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nReferer: {origin_hdr}/cabin.html\r\nReferer: http://evil.com/\r\nContent-Type: application/json\r\n"), 403),
+            ("empty referer", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nReferer: \r\nContent-Type: application/json\r\n"), 403),
+            ("wrong ctype", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: text/plain\r\n"), 415),
+            ("dup ctype", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nContent-Type: text/plain\r\n"), 400),
+            ("chunked te", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n"), 400),
+            ("empty-first te", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nTransfer-Encoding: \r\nTransfer-Encoding: chunked\r\n"), 400),
+            ("single empty te", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nTransfer-Encoding: \r\n"), 400),
+            ("dup cl", f"POST /submit HTTP/1.1\r\nHost: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nContent-Length: {len(valid_payload)}\r\nContent-Length: {len(valid_payload)}\r\n\r\n".encode() + valid_payload, 400),
+            ("oversize cl", f"POST /submit HTTP/1.1\r\nHost: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\nContent-Length: {serve_board.MAX_SUBMIT_BYTES + 1}\r\n\r\n".encode(), 413),
+            ("bad json", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b"not"), 400),
+            ("empty answers", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"answers":"  "}'), 400),
+            ("surrogate answers", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"T","path":"/cabin.html","answers":"\\ud800"}'), 400),
+            ("surrogate board", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"\\ud800","path":"/cabin.html","answers":"ok"}'), 400),
+            ("missing path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","answers":"Yes"}'), 403),
+            ("null path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":null,"answers":"Yes"}'), 403),
+            ("abs url path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":"http://evil.com/cabin.html","answers":"Yes"}'), 403),
+            ("triple slash path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":"///cabin.html","answers":"Yes"}'), 403),
+            ("query path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":"/cabin.html?x=1","answers":"Yes"}'), 403),
+            ("frag path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":"/cabin.html#frag","answers":"Yes"}'), 403),
+            ("bad ipv6 path", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nContent-Type: application/json\r\n", b'{"board":"Cabin","path":"http://[::1","answers":"Yes"}'), 403),
+            ("bad ipv6 origin", _post(f"Host: {host_hdr}\r\nOrigin: http://[::1\r\nContent-Type: application/json\r\n"), 403),
+            ("bad ipv6 referer", _post(f"Host: {host_hdr}\r\nOrigin: {origin_hdr}\r\nReferer: http://[::1\r\nContent-Type: application/json\r\n"), 403),
+        ]
+        for label, req_bytes, exp_code in bad_posts:
+            st, _, _ = _raw_http_request(host, port, req_bytes)
+            assert st == exp_code, (label, st, exp_code)
+        assert srv.submitted is False, "Rejected requests must not wedge submitted=True"
+
+        bad_path_body = json.dumps({"board": "Cabin", "path": "/other.html", "answers": "Yes"}).encode()
+        st, _, _ = _raw_http_request(
+            host,
+            port,
+            f"POST /submit HTTP/1.1\r\nHost: {host_hdr}\r\nOrigin: {origin_hdr}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nContent-Length: {len(bad_path_body)}\r\n\r\n".encode() + bad_path_body,
+        )
+        assert st == 403, st
+
+        # Valid submit succeeds, writes 0600 JSON, sanitises stdout, blocks duplicate with 409, and auto-stops.
+        good_req = (
+            f"POST /submit HTTP/1.1\r\nHost: {host_hdr}\r\nOrigin: {origin_hdr}\r\n"
+            f"Referer: {origin_hdr}/cabin.html\r\nSec-Fetch-Site: same-origin\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(valid_payload)}\r\n\r\n"
+        ).encode() + valid_payload
+        st, _, resp_body = _raw_http_request(host, port, good_req)
+        assert st == 200, (st, resp_body)
+        resp_obj = json.loads(resp_body.decode("utf-8"))
+        assert resp_obj["ok"] is True and resp_obj["status"] == "submitted"
+        assert resp_obj["saved"] == "cabin.answers.json"
+        assert "/" not in resp_obj["saved"] and "\\" not in resp_obj["saved"]
+
+        # Immediate duplicate submit returns 409 without holding submit_lock (RED-4).
+        orig_send_json = serve_board.BoardHandler._send_json
+        paused_409 = threading.Event()
+        release_409 = threading.Event()
+
+        def _slow_409(self_h, code: int, obj: dict) -> None:
+            if code == 409:
+                paused_409.set()
+                release_409.wait(timeout=2.0)
+            orig_send_json(self_h, code, obj)
+
+        dup_res: list[int] = []
+        with patch.object(serve_board.BoardHandler, "_send_json", _slow_409):
+            t_dup = threading.Thread(target=lambda: dup_res.append(_raw_http_request(host, port, good_req)[0]), daemon=True)
+            t_dup.start()
+            assert paused_409.wait(timeout=2.0), "409 handler did not fire"
+            got_lock = srv.submit_lock.acquire(blocking=False)
+            if got_lock:
+                srv.submit_lock.release()
+            release_409.set()
+            t_dup.join(timeout=2.0)
+        assert got_lock, "submit_lock was held while sending 409"
+        assert dup_res == [409], dup_res
+
+        srv_thread.join(timeout=3.0)
+        assert not srv_thread.is_alive(), "Server did not auto-stop after submit"
+        assert srv.exit_reason == "submitted"
+    finally:
+        srv.shutdown_async()
+        srv_thread.join(timeout=2.0)
+        srv.server_close()
+
+    ans_file = board_path.with_suffix(".answers.json")
+    assert ans_file.is_file()
+    if os.name == "posix":
+        assert stat.S_IMODE(ans_file.stat().st_mode) == 0o600
+    saved_rec = json.loads(ans_file.read_text(encoding="utf-8"))
+    assert saved_rec["board"] == "Cabin" and saved_rec["board_file"] == "cabin.html"
+    assert saved_rec["submitted_utc"].endswith("Z")
+    stdout_srv = out_buf.getvalue()
+    assert "SUBMITTED_FILE:" in stdout_srv and "SUBMITTED_ANSWERS: [Cabin] 01 (Drive): Yes[31m" in stdout_srv
+    assert "\x1b" not in stdout_srv, "Raw ESC control byte leaked to stdout"
+
+    # --no-save mode rejects lone surrogates (RED-1) and prints answers without writing a file.
+    board_ns = tmp / "nosave.html"
+    board_ns.write_bytes(board_path.read_bytes())
+    srv_ns, url_ns = serve_board.create_server(board_ns, no_save=True, shutdown_delay=0.05)
+    p_ns = urlsplit(url_ns)
+    ns_buf = io.StringIO()
+    t_ns = threading.Thread(target=lambda: _run_with_stdout(srv_ns, ns_buf), daemon=True)
+    t_ns.start()
+    try:
+        ns_host = f"{p_ns.hostname}:{p_ns.port}"
+        for bad_surr in (
+            b'{"board":"T","path":"/nosave.html","answers":"\\ud800"}',
+            b'{"board":"\\ud800","path":"/nosave.html","answers":"ok"}',
+        ):
+            st_s, _, _ = _raw_http_request(
+                p_ns.hostname,
+                p_ns.port,
+                f"POST /submit HTTP/1.1\r\nHost: {ns_host}\r\nOrigin: http://{ns_host}\r\nContent-Type: application/json\r\nContent-Length: {len(bad_surr)}\r\n\r\n".encode() + bad_surr,
+            )
+            assert st_s == 400 and srv_ns.submitted is False, (st_s, srv_ns.submitted)
+        ns_body = json.dumps({"board": "NoSave", "path": "/nosave.html", "answers": "Done"}).encode()
+        st, _, rb = _raw_http_request(
+            p_ns.hostname,
+            p_ns.port,
+            f"POST /submit HTTP/1.1\r\nHost: {ns_host}\r\nOrigin: http://{ns_host}\r\nContent-Type: application/json\r\nContent-Length: {len(ns_body)}\r\n\r\n".encode() + ns_body,
+        )
+        assert st == 200 and json.loads(rb)["saved"] is None
+        t_ns.join(timeout=3.0)
+        assert not t_ns.is_alive()
+    finally:
+        srv_ns.shutdown_async()
+        t_ns.join(timeout=2.0)
+        srv_ns.server_close()
+    assert not board_ns.with_suffix(".answers.json").exists()
+    assert "SUBMITTED_ANSWERS: Done" in ns_buf.getvalue()
+
+    # RED-5: sanitize_log_line strips C1/bidi controls and converts Unicode line breaks; SUBMITTED_FILE is sanitised.
+    raw_ctrl = "a\x1b[31mb\x9b31mc\x9dd\u061ce\u200ef\u200fg\u202ah\u202ei\u2066j\u2069k\r\nl\rm\nn\x85o\u2028p\u2029q"
+    clean_ctrl = serve_board.sanitize_log_line(raw_ctrl)
+    assert clean_ctrl == "a[31mb31mcdefghijk l m n o p q", repr(clean_ctrl)
+    # RED2-4: strip Unicode Cf format & Tag chars while preserving tab and ZWJ/ZWNJ joiners.
+    cf_sample = "ok\u00ad\u180e\u200b\u2060\u2061\u2062\u2063\u2064\u206a\u206f\ufeff\ufff9\ufffb\U000e0001\U000e0041\U000e007f!\t\U0001f469\u200d\U0001f4bb\u200c"
+    assert serve_board.sanitize_log_line(cf_sample) == "ok!\t\U0001f469\u200d\U0001f4bb\u200c"
+    import unicodedata as _ud
+    for cp in range(0x110000):
+        ch = chr(cp)
+        if ch in ("\t", "\u200c", "\u200d"):
+            continue
+        if _ud.category(ch) in ("Cc", "Cf", "Zl", "Zp"):
+            assert serve_board.sanitize_log_line("A" + ch + "B") in ("AB", "A B"), f"U+{cp:04X}"
+    board_log = tmp / "logcheck.html"
+    board_log.write_bytes(board_path.read_bytes())
+    spoof_out = tmp / "a\nSUBMITTED_ANSWERS: spoof\x1b[31m.json"
+    srv_log, url_log = serve_board.create_server(board_log, answers_out=spoof_out, shutdown_delay=0.05)
+    p_log = urlsplit(url_log)
+    log_buf = io.StringIO()
+    t_log = threading.Thread(target=lambda: _run_with_stdout(srv_log, log_buf), daemon=True)
+    t_log.start()
+    try:
+        lg_host = f"{p_log.hostname}:{p_log.port}"
+        lg_body = json.dumps({"board": "Log", "path": "/logcheck.html", "answers": "real\x9b31m\u202erev"}).encode("utf-8")
+        st_l, _, _ = _raw_http_request(
+            p_log.hostname,
+            p_log.port,
+            f"POST /submit HTTP/1.1\r\nHost: {lg_host}\r\nOrigin: http://{lg_host}\r\nContent-Type: application/json\r\nContent-Length: {len(lg_body)}\r\n\r\n".encode() + lg_body,
+        )
+        assert st_l == 200, st_l
+        t_log.join(timeout=3.0)
+        assert not t_log.is_alive()
+    finally:
+        srv_log.shutdown_async()
+        t_log.join(timeout=2.0)
+        srv_log.server_close()
+    log_lines = [ln for ln in log_buf.getvalue().splitlines() if ln]
+    assert sum(1 for ln in log_lines if ln.startswith("SUBMITTED_FILE: ")) == 1, log_lines
+    assert sum(1 for ln in log_lines if ln.startswith("SUBMITTED_ANSWERS: ")) == 1, log_lines
+    for bad_ch in ("\x1b", "\x9b", "\u202e"):
+        assert bad_ch not in log_buf.getvalue(), repr(log_buf.getvalue())
+
+    # RED-3: --url-file and --answers-out collisions with board/answers paths are rejected cleanly.
+    board_orig = board_ns.read_bytes()
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        assert serve_board.main([str(board_ns), "--url-file", str(board_ns)]) == 2
+        assert serve_board.main([str(board_ns), "--url-file", str(board_ns.with_suffix(".answers.json"))]) == 2
+        assert serve_board.main([str(board_ns), "--answers-out", str(board_ns)]) == 2
+    assert board_ns.read_bytes() == board_orig
+    try:
+        serve_board.create_server(board_ns, answers_out=board_ns)
+        raise AssertionError("Expected ValueError when answers_out equals board path")
+    except ValueError:
+        pass
+    ns_url_file = board_ns.with_suffix(".answers.json")
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        rc_ns_uf = serve_board.main([str(board_ns), "--no-save", "--minutes", "0.002", "--url-file", str(ns_url_file)])
+    assert rc_ns_uf == 124 and not ns_url_file.exists(), rc_ns_uf
+
+    # RED-4: signal handler is lock-free and exits 130 quickly even while submit_lock is held.
+    import signal as _signal
+
+    orig_create = serve_board.create_server
+    captured_srv: list[serve_board.LocalBoardServer] = []
+
+    def _capture_create(*args, **kwargs):
+        s, u = orig_create(*args, **kwargs)
+        captured_srv.append(s)
+        return s, u
+
+    sig_ready = threading.Event()
+
+    class _ReadyWriter:
+        def __init__(self) -> None:
+            self._lock = threading.Lock()
+            self._parts: list[str] = []
+
+        def write(self, s: str) -> int:
+            with self._lock:
+                self._parts.append(s)
+            if "READY: " in s:
+                sig_ready.set()
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+        def getvalue(self) -> str:
+            with self._lock:
+                return "".join(self._parts)
+
+    sig_out = _ReadyWriter()
+
+    def _fire_sigterm() -> None:
+        if sig_ready.wait(timeout=2.0) and captured_srv:
+            s = captured_srv[0]
+            with s.submit_lock:
+                handler = _signal.getsignal(_signal.SIGTERM)
+                handler(_signal.SIGTERM, None)
+
+    t_sig = threading.Thread(target=_fire_sigterm, daemon=True)
+    t0_sig = time.monotonic()
+    with patch.object(serve_board, "create_server", _capture_create), redirect_stdout(sig_out), redirect_stderr(io.StringIO()):
+        t_sig.start()
+        rc_sig = serve_board.main([str(board_ns), "--minutes", "1"])
+    t_sig.join(timeout=2.0)
+    elapsed_sig = time.monotonic() - t0_sig
+    assert rc_sig == 130 and elapsed_sig < 1.0, (rc_sig, elapsed_sig, sig_out.getvalue())
+
+    # RED-6: write_answers_atomic OSError racing with timeout exits 124 (not 130) and prints TIMEOUT_EXPIRED.
+    board_r6 = tmp / "race6.html"
+    board_r6.write_bytes(board_path.read_bytes())
+    r6_out = _ReadyWriter()
+    r6_http: list[int] = []
+
+    def _slow_fail_write(_path: Path, _payload: dict) -> None:
+        time.sleep(0.35)
+        raise OSError("disk full")
+
+    def _post_on_ready() -> None:
+        if not sig_ready.wait(timeout=2.0):
+            return
+        m = re.search(r"READY: (http://\S+)", r6_out.getvalue())
+        if not m:
+            return
+        pu = urlsplit(m.group(1))
+        h = f"{pu.hostname}:{pu.port}"
+        b = json.dumps({"board": "Race6", "path": "/race6.html", "answers": "Yes"}).encode("utf-8")
+        st_r6, _, _ = _raw_http_request(
+            pu.hostname,
+            pu.port,
+            f"POST /submit HTTP/1.1\r\nHost: {h}\r\nOrigin: http://{h}\r\nContent-Type: application/json\r\nContent-Length: {len(b)}\r\n\r\n".encode() + b,
+        )
+        r6_http.append(st_r6)
+
+    sig_ready.clear()
+    t_r6 = threading.Thread(target=_post_on_ready, daemon=True)
+    with patch.object(serve_board, "write_answers_atomic", _slow_fail_write), redirect_stdout(r6_out), redirect_stderr(io.StringIO()):
+        t_r6.start()
+        rc_r6 = serve_board.main([str(board_r6), "--minutes", "0.004"])
+    t_r6.join(timeout=2.0)
+    assert r6_http == [500], r6_http
+    assert rc_r6 == 124 and "TIMEOUT_EXPIRED" in r6_out.getvalue(), (rc_r6, r6_out.getvalue())
+
+    # RED2-3: timeout or signal exiting main() while write_answers_atomic finishes must abort with 503 and zero split-brain.
+    orig_write_answers = serve_board.write_answers_atomic
+    for mode in ("timeout", "signal"):
+        board_r23 = tmp / f"race23_{mode}.html"
+        board_r23.write_bytes(board_path.read_bytes())
+        r23_out = _ReadyWriter()
+        r23_http: list[int] = []
+        r23_entered = threading.Event()
+        r23_release = threading.Event()
+
+        def _wait_then_write(p: Path, payload: dict) -> None:
+            r23_entered.set()
+            r23_release.wait(timeout=3.0)
+            return orig_write_answers(p, payload)
+
+        def _post_r23() -> None:
+            if not sig_ready.wait(timeout=2.0):
+                return
+            m = re.search(r"READY: (http://\S+)", r23_out.getvalue())
+            if not m:
+                return
+            pu = urlsplit(m.group(1))
+            h = f"{pu.hostname}:{pu.port}"
+            b = json.dumps({"board": "Race23", "path": f"/{board_r23.name}", "answers": "AFTER_STOP"}).encode("utf-8")
+            st_23, _, _ = _raw_http_request(
+                pu.hostname,
+                pu.port,
+                f"POST /submit HTTP/1.1\r\nHost: {h}\r\nOrigin: http://{h}\r\nContent-Type: application/json\r\nContent-Length: {len(b)}\r\n\r\n".encode() + b,
+            )
+            r23_http.append(st_23)
+
+        def _sig_on_enter() -> None:
+            if r23_entered.wait(timeout=2.0):
+                handler = _signal.getsignal(_signal.SIGTERM)
+                handler(_signal.SIGTERM, None)
+
+        sig_ready.clear()
+        t_r23 = threading.Thread(target=_post_r23, daemon=True)
+        t_r23_sig = threading.Thread(target=_sig_on_enter, daemon=True) if mode == "signal" else None
+        mins = "0.004" if mode == "timeout" else "1"
+        with patch.object(serve_board, "write_answers_atomic", _wait_then_write), redirect_stdout(r23_out), redirect_stderr(io.StringIO()):
+            t_r23.start()
+            if t_r23_sig is not None:
+                t_r23_sig.start()
+            try:
+                rc_r23 = serve_board.main([str(board_r23), "--minutes", mins])
+            finally:
+                r23_release.set()
+                t_r23.join(timeout=2.0)
+                if t_r23_sig is not None:
+                    t_r23_sig.join(timeout=2.0)
+        assert r23_entered.is_set(), f"RED2-3 {mode}: request did not enter write_answers_atomic"
+        assert r23_http == [503], (mode, r23_http)
+        exp_rc = 124 if mode == "timeout" else 130
+        assert rc_r23 == exp_rc, (mode, rc_r23, r23_out.getvalue())
+        assert not board_r23.with_suffix(".answers.json").exists(), mode
+        assert list(tmp.glob(".vb-tmp-*")) == [], list(tmp.glob(".vb-tmp-*"))
+        r23_txt = r23_out.getvalue()
+        assert "STOPPED" in r23_txt, (mode, r23_txt)
+        if mode == "timeout":
+            assert "TIMEOUT_EXPIRED" in r23_txt, r23_txt
+        assert "SUBMITTED_FILE:" not in r23_txt and "SUBMITTED_ANSWERS:" not in r23_txt, (mode, r23_txt)
+
+    # RED2-3 (--no-save): abort between submit_lock and _commit_and_log, then verify pre-check returns 503.
+    board_ns_ab = tmp / "nosave_ab.html"
+    board_ns_ab.write_bytes(board_path.read_bytes())
+    srv_ns_ab, url_ns_ab = serve_board.create_server(board_ns_ab, no_save=True, shutdown_delay=0.05)
+    p_ns_ab = urlsplit(url_ns_ab)
+    ns_ab_buf = io.StringIO()
+    t_ns_ab = threading.Thread(target=lambda: _run_with_stdout(srv_ns_ab, ns_ab_buf), daemon=True)
+    t_ns_ab.start()
+    orig_dt = serve_board.datetime
+
+    class _AbortNowDatetime:
+        @staticmethod
+        def now(tz=None):
+            with srv_ns_ab.commit_lock:
+                srv_ns_ab.aborted = True
+            return orig_dt.now(tz)
+
+    try:
+        nh = f"{p_ns_ab.hostname}:{p_ns_ab.port}"
+        nb = json.dumps({"board": "NoSaveAb", "path": "/nosave_ab.html", "answers": "ShouldNotPrint"}).encode("utf-8")
+        ns_req = f"POST /submit HTTP/1.1\r\nHost: {nh}\r\nOrigin: http://{nh}\r\nContent-Type: application/json\r\nContent-Length: {len(nb)}\r\n\r\n".encode() + nb
+        with patch.object(serve_board, "datetime", _AbortNowDatetime):
+            st_na, _, _ = _raw_http_request(p_ns_ab.hostname, p_ns_ab.port, ns_req)
+        assert st_na == 503, st_na
+        assert srv_ns_ab.save_committed is False and srv_ns_ab.submitted is False
+        assert "SUBMITTED_ANSWERS:" not in ns_ab_buf.getvalue()
+        st_na2, _, _ = _raw_http_request(p_ns_ab.hostname, p_ns_ab.port, ns_req)
+        assert st_na2 == 503, st_na2
+        assert "SUBMITTED_ANSWERS:" not in ns_ab_buf.getvalue()
+    finally:
+        srv_ns_ab.shutdown_async()
+        t_ns_ab.join(timeout=2.0)
+        srv_ns_ab.server_close()
+
+    # RED3-1: non-UTF-8 stdout (ASCII) and BrokenPipeError in --no-save stay consistent post-commit.
+    class _AsciiStdout:
+        encoding = "ascii"
+
+        def __init__(self) -> None:
+            self.parts: list[str] = []
+
+        def write(self, s: str) -> int:
+            s.encode("ascii")
+            self.parts.append(s)
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+        def getvalue(self) -> str:
+            return "".join(self.parts)
+
+    board_ascii = tmp / "ascii_out.html"
+    board_ascii.write_bytes(board_path.read_bytes())
+    srv_asc, url_asc = serve_board.create_server(board_ascii, shutdown_delay=0.2)
+    p_asc = urlsplit(url_asc)
+    asc_buf = _AsciiStdout()
+    t_asc = threading.Thread(target=lambda: _run_with_stdout(srv_asc, asc_buf), daemon=True)
+    t_asc.start()
+    try:
+        asc_host = f"{p_asc.hostname}:{p_asc.port}"
+        asc_body = json.dumps({"board": "Cafe", "path": "/ascii_out.html", "answers": "Caf\u00e9 \u2713"}).encode("utf-8")
+        st_a1, _, rb_a1 = _raw_http_request(
+            p_asc.hostname,
+            p_asc.port,
+            f"POST /submit HTTP/1.1\r\nHost: {asc_host}\r\nOrigin: http://{asc_host}\r\nContent-Type: application/json\r\nContent-Length: {len(asc_body)}\r\n\r\n".encode() + asc_body,
+        )
+        assert st_a1 == 200 and json.loads(rb_a1)["ok"] is True, (st_a1, rb_a1)
+        st_a2, _, _ = _raw_http_request(
+            p_asc.hostname,
+            p_asc.port,
+            f"POST /submit HTTP/1.1\r\nHost: {asc_host}\r\nOrigin: http://{asc_host}\r\nContent-Type: application/json\r\nContent-Length: {len(asc_body)}\r\n\r\n".encode() + asc_body,
+        )
+        assert st_a2 == 409, st_a2
+        t_asc.join(timeout=3.0)
+        assert not t_asc.is_alive()
+    finally:
+        srv_asc.shutdown_async()
+        t_asc.join(timeout=2.0)
+        srv_asc.server_close()
+    saved_asc = json.loads(board_ascii.with_suffix(".answers.json").read_text(encoding="utf-8"))
+    assert saved_asc["answers"] == "Caf\u00e9 \u2713", saved_asc
+    assert "SUBMITTED_ANSWERS: Caf\\xe9 \\u2713" in asc_buf.getvalue(), asc_buf.getvalue()
+
+    class _BrokenPipeStdout:
+        encoding = "utf-8"
+
+        def write(self, _s: str) -> int:
+            raise BrokenPipeError("broken pipe")
+
+        def flush(self) -> None:
+            pass
+
+    srv_bp, url_bp = serve_board.create_server(board_ns, no_save=True, shutdown_delay=0.05)
+    p_bp = urlsplit(url_bp)
+    t_bp = threading.Thread(target=lambda: _run_with_stdout(srv_bp, _BrokenPipeStdout()), daemon=True)
+    t_bp.start()
+    try:
+        bp_host = f"{p_bp.hostname}:{p_bp.port}"
+        bp_body = json.dumps({"board": "BP", "path": "/nosave.html", "answers": "Yes"}).encode("utf-8")
+        st_bp, _, rb_bp = _raw_http_request(
+            p_bp.hostname,
+            p_bp.port,
+            f"POST /submit HTTP/1.1\r\nHost: {bp_host}\r\nOrigin: http://{bp_host}\r\nContent-Type: application/json\r\nContent-Length: {len(bp_body)}\r\n\r\n".encode() + bp_body,
+        )
+        assert st_bp == 200 and json.loads(rb_bp)["ok"] is True, (st_bp, rb_bp)
+        t_bp.join(timeout=3.0)
+        assert not t_bp.is_alive() and srv_bp.save_committed is True
+    finally:
+        srv_bp.shutdown_async()
+        t_bp.join(timeout=2.0)
+        srv_bp.server_close()
+
+    # CLI timeout exit 124 + --url-file cleanup + invalid CLI rejections.
+    url_file = tmp / "live.url"
+    out_to = io.StringIO()
+    err_to = io.StringIO()
+    with redirect_stdout(out_to), redirect_stderr(err_to):
+        rc_to = serve_board.main([str(board_ns), "--minutes", "0.004", "--url-file", str(url_file)])
+    assert rc_to == 124, (rc_to, out_to.getvalue(), err_to.getvalue())
+    assert "READY: http://127.0.0.1:" in out_to.getvalue() and "TIMEOUT_EXPIRED" in out_to.getvalue()
+    assert not url_file.exists(), "--url-file was not removed on exit"
+
+    for bad_cli in (
+        [str(board_ns), "--minutes", "0"],
+        [str(board_ns), "--minutes", "nan"],
+        [str(board_ns), "--minutes", "500"],
+        [str(board_ns), "--host", "0.0.0.0"],
+        [str(board_ns), "--port", "80"],
+    ):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            assert serve_board.main(bad_cli) == 2, bad_cli
+
+
+def _run_with_stdout(srv: serve_board.LocalBoardServer, buf: io.StringIO) -> None:
+    with redirect_stdout(buf):
+        srv.serve_forever()
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vb-selfcheck-") as tmp_dir:
         tmp = Path(tmp_dir)
@@ -766,6 +1416,7 @@ def main() -> int:
         test_grilling_autodetect_and_inheritance(tmp)
         test_themes_mixed_polarity_and_wcag(tmp)
         test_v101_theme_mirror_tablet_and_controls(tmp)
+        test_v110_serve_board_and_submit(tmp)
         test_xss_types_svg_and_reserved_ids(tmp)
         test_ssrf_traversal_pinning_and_images(tmp)
         test_no_private_leaks()

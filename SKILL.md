@@ -1,7 +1,7 @@
 ---
 name: visual-board
 description: Build a lean offline interactive HTML board (flow diagram or mind map, optional grilling, optional phase tabs, and embedded card images) from a tiny JSON spec. Use ONLY for complex multi-step decisions or when the user did not understand an idea. Never use for simple one-step chats.
-version: 1.0.1
+version: 1.1.0
 license: MIT
 allowed-tools: Read Write Bash WebFetch
 metadata:
@@ -80,10 +80,18 @@ Useful flags:
 - `--icons-dir path/to/svgs`: load custom `.svg` icons for one render.
 - `--no-fetch-images`: skip remote `https://` image downloads for strictly offline builds.
 
-Open the generated `.html` file in any browser. It needs no internet, no server, and no external scripts.
+Open the generated `.html` file in any browser for offline use (`Copy Reply`), or serve it locally for one-click `Submit`:
+
+```bash
+python3 -I scripts/serve_board.py path/to/board.html --minutes 30
+```
+
+When opened over `http://127.0.0.1:<port>/<board>.html`, a **Submit** button appears beside **Copy Reply**. Clicking **Submit** sends `POST /submit` to `serve_board.py`, saves `<board>.answers.json` (`0600`), prints `SUBMITTED_ANSWERS: ...` to stdout, and stops the server with exit code `0` so local CLI agents wake up with the answers automatically. Offline `file://` boards keep **Copy Reply** only, and **Copy Reply** stays available as a fallback over `http://`.
+
+`serve_board.py` binds loopback only (`127.0.0.1` or `::1`), picks a free port by default (`--port 0`), and auto-stops after `--minutes` (exit code `0` on submit, `124` on timeout, `130` on signal). Pass `--answers-out PATH`, `--no-save`, or `--url-file PATH` when needed.
 
 ## Rules
 
 - Keep every card title, question, and option in plain, direct language matching the saved `structure` (`concise` or `detailed`).
 - Do not edit `templates/board.html`, `templates/board.css`, or `templates/board.js` or add extra buttons or mode tabs when building a board.
-- Check the printed file size (target under 65 KB without embedded photos) and ask before deleting temporary JSON specs.
+- Check the printed file size (target under 68 KB without embedded photos) and ask before deleting temporary JSON specs.
