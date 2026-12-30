@@ -1,7 +1,7 @@
 ---
 name: visual-board
 description: Build a lean offline interactive HTML board (flow diagram or mind map, optional grilling, optional phase tabs, and embedded card images) from a tiny JSON spec. Use ONLY for complex multi-step decisions or when the user did not understand an idea. Never use for simple one-step chats.
-version: 1.1.0
+version: 1.1.1
 license: MIT
 allowed-tools: Read Write Bash WebFetch
 metadata:

@@ -892,9 +892,11 @@ def test_v110_serve_board_and_submit(tmp: Path) -> None:
             st, _, _ = _raw_http_request(host, port, f"GET {bad_p} HTTP/1.1\r\nHost: {host_hdr}\r\n\r\n".encode())
             assert st == 404, (bad_p, st)
 
-        # RED2-1: HTTP/0.9 GET has plain dict headers; must return HTTP/1.0 403, not AttributeError.
+        # RED2-1 / v1.1.1: HTTP/0.9 GET (both 2-token and 3-token) must return HTTP/1.0 403 across all Python versions.
         st, _, body_09 = _raw_http_request(host, port, b"GET /cabin.html\r\n\r\n")
         assert st == 403 and b"Host not allowed." in body_09, (st, body_09)
+        st, _, body_09_3 = _raw_http_request(host, port, f"GET /cabin.html HTTP/0.9\r\nHost: {host_hdr}\r\n\r\n".encode())
+        assert st == 403 and b"Host not allowed." in body_09_3, (st, body_09_3)
 
         # RED-7: query params allowed on board GET (?page= and ?open=), encoded special chars match.
         st, _, _ = _raw_http_request(host, port, f"GET /cabin.html?page=p2&open=01 HTTP/1.1\r\nHost: {host_hdr}\r\n\r\n".encode())

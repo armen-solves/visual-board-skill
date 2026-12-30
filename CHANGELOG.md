@@ -2,6 +2,12 @@
 
 All notable changes to `visual-board-skill` are listed in this file.
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+- Explicitly reject `HTTP/0.9` requests (`self.request_version == "HTTP/0.9"`) inside `BoardHandler._check_loopback_and_host()` in `scripts/serve_board.py` alongside the `hasattr(self.headers, "get_all")` check, returning a proper `HTTP/1.0 403` status line and headers across Python 3.10 through 3.14 (fixes `test_visual_board.py` failure on Python 3.12 and 3.13 where `HTTP/0.9` initialises an empty `HTTPMessage` instead of a plain `dict`).
+- Added regression coverage in `test_visual_board.py` for explicit 3-token `HTTP/0.9` requests alongside 2-token `HTTP/0.9` requests.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

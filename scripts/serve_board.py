@@ -286,7 +286,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         client_ip = self.client_address[0] if self.client_address else ""
         if not is_loopback_ip(client_ip):
             return False, "Non-loopback clients are blocked.", ""
-        if not hasattr(self.headers, "get_all"):
+        if self.request_version == "HTTP/0.9" or not hasattr(self.headers, "get_all"):
             self.request_version = "HTTP/1.0"
             return False, "Host not allowed.", ""
         host_vals = self.headers.get_all("Host") or []
